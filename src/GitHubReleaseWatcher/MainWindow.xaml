@@ -233,20 +233,36 @@
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
                                             </Grid.RowDefinitions>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
 
-                                            <!-- Repository Name & Path -->
+                                            <!-- Repository Name, Version Badge & Path -->
                                             <StackPanel Grid.Row="0" Grid.Column="0" MinWidth="0" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Name}"
-                                                           FontSize="14.5"
-                                                           FontWeight="SemiBold"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding FullName}" />
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}"
+                                                               FontSize="14.5"
+                                                               FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               ToolTip="{Binding FullName}"
+                                                               VerticalAlignment="Center" />
+                                                    <Border Background="{DynamicResource ControlBrush}"
+                                                            BorderBrush="{DynamicResource BorderBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="4"
+                                                            Padding="6,1.5"
+                                                            Margin="8,0,0,0"
+                                                            VerticalAlignment="Center"
+                                                            Visibility="{Binding HasVersion, Converter={StaticResource BoolToVisibility}}">
+                                                        <TextBlock Text="{Binding VersionBadgeText}"
+                                                                   FontFamily="Cascadia Code, Consolas, Courier New, monospace"
+                                                                   FontSize="11.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource AccentTextBrush}" />
+                                                    </Border>
+                                                </StackPanel>
                                                 <TextBlock Text="{Binding FullName}"
                                                            Foreground="{DynamicResource SecondaryTextBrush}"
                                                            FontSize="11.5"
@@ -266,23 +282,8 @@
                                                 </StackPanel>
                                             </Border>
 
-                                            <!-- Version Indicator -->
-                                            <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
-                                                    Background="{DynamicResource SurfaceSubtleBrush}"
-                                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="4"
-                                                    Padding="10,6"
-                                                    Margin="0,12,0,0">
-                                                <TextBlock Text="{Binding VersionText}"
-                                                           FontFamily="Cascadia Code, Consolas, Courier New, monospace"
-                                                           FontSize="12"
-                                                           Foreground="{DynamicResource PrimaryTextBrush}"
-                                                           TextTrimming="CharacterEllipsis" />
-                                            </Border>
-
                                             <!-- Card Actions & Last Checked -->
-                                            <Grid Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,12,0,0">
+                                            <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,14,0,0">
                                                 <TextBlock Text="{Binding LastCheckedText, StringFormat=마지막 확인: {0}}"
                                                            Foreground="{DynamicResource MutedTextBrush}"
                                                            FontSize="11.5"

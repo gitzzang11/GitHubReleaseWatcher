@@ -32,6 +32,10 @@ public sealed class RepositoryItemViewModel : ObservableObject
         RepositoryStatus.NoReleases => "—",
         _ => "·"
     };
+    public bool HasVersion => !string.IsNullOrWhiteSpace(Model.LatestVersion ?? Model.LastKnownVersion);
+    public string VersionBadgeText => Model.LatestVersion is null
+        ? (Model.LastKnownVersion ?? string.Empty)
+        : Model.HasUpdate ? $"{Model.LastKnownVersion} → {Model.LatestVersion}" : Model.LatestVersion;
     public string VersionText => Model.LatestVersion is null
         ? "버전 정보 없음"
         : Model.HasUpdate ? $"{Model.LastKnownVersion}  →  {Model.LatestVersion}" : Model.LatestVersion;
@@ -43,6 +47,8 @@ public sealed class RepositoryItemViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(LastKnownVersion));
         OnPropertyChanged(nameof(LatestVersion));
+        OnPropertyChanged(nameof(HasVersion));
+        OnPropertyChanged(nameof(VersionBadgeText));
         OnPropertyChanged(nameof(HasUpdate));
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(StatusText));
