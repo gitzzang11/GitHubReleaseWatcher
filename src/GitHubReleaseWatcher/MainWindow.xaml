@@ -49,6 +49,18 @@
                                    FontSize="12.5"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center" />
+                        <Border Background="{DynamicResource ControlBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="5,1"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{Binding AppVersion}"
+                                       FontSize="10.5"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource SecondaryTextBrush}" />
+                        </Border>
                     </StackPanel>
 
                     <!-- Center Empty Drag Area -->

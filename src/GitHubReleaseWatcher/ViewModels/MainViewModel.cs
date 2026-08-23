@@ -61,6 +61,7 @@ public sealed class MainViewModel : ObservableObject
     public IReadOnlyList<int> CheckIntervals { get; } = AppSettings.AllowedIntervals;
     public IReadOnlyList<AppThemeMode> ThemeModes { get; } = [AppThemeMode.System, AppThemeMode.Light, AppThemeMode.Dark];
     public IReadOnlyList<ReleaseBrowserOption> ReleaseBrowsers { get; }
+    public string AppVersion => GetAppVersion();
 
     public string RepositoryUrl
     {
@@ -390,5 +391,18 @@ public sealed class MainViewModel : ObservableObject
         if (elapsed.TotalMinutes < 60) return $"{Math.Max(1, (int)elapsed.TotalMinutes)}분 전";
         if (elapsed.TotalHours < 24) return $"{(int)elapsed.TotalHours}시간 전";
         return value.LocalDateTime.ToString("M월 d일 HH:mm");
+    }
+
+    private static string GetAppVersion()
+    {
+        var version = typeof(App).Assembly.GetName().Version;
+        if (version is null)
+        {
+            return "v1.0.0";
+        }
+
+        return version.Revision > 0
+            ? $"v{version.Major}.{version.Minor}.{version.Build}.{version.Revision}"
+            : $"v{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}";
     }
 }

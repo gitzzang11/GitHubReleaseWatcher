@@ -124,10 +124,10 @@ Inno Setup 6가 설치된 Windows 환경에서 실행합니다.
 프로젝트 버전을 변경하고 같은 버전의 태그를 푸시하면 GitHub Actions가 테스트, 설치 프로그램 빌드, SHA-256 체크섬 생성, Release 게시를 자동으로 수행합니다.
 
 ```powershell
-# 예: <Version>1.0.7</Version>으로 변경하고 커밋한 뒤
-git tag v1.0.7
+# 예: <Version>1.0.8</Version>으로 변경하고 커밋한 뒤
+git tag v1.0.8
 git push origin main
-git push origin v1.0.7
+git push origin v1.0.8
 ```
 
 태그와 `GitHubReleaseWatcher.csproj`의 `<Version>` 값이 다르거나 같은 태그의 Release가 이미 존재하면 자동 배포가 중단됩니다.
