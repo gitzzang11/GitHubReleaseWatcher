@@ -16,13 +16,17 @@ public partial class App : System.Windows.Application
     private TrayService? _trayService;
     private ReleaseMonitorService? _monitorService;
     private HttpClient? _httpClient;
+    private HttpClient? _downloadHttpClient;
+    private BrowserService? _browserService;
     private MainWindow? _mainWindow;
     private MainViewModel? _mainViewModel;
+    private SelfUpdateCoordinator? _selfUpdateCoordinator;
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _showWindowEvent;
     private RegisteredWaitHandle? _showWindowRegistration;
     private bool _ownsSingleInstanceMutex;
     private bool _exiting;
+    private readonly CancellationTokenSource _exitCancellation = new();
 
     private async void OnStartup(object sender, StartupEventArgs e)
     {
@@ -57,10 +61,13 @@ public partial class App : System.Windows.Application
         _themeService = new ThemeService();
         _desktopSessionService = new DesktopSessionService(Dispatcher, _logger);
         _trayService = new TrayService();
+        _browserService = new BrowserService(new BrowserCatalogService());
         _notificationService = new NotificationService(_logger, _desktopSessionService, _trayService);
         _notificationService.Register();
-        _notificationService.ReleaseRequested += url => Dispatcher.Invoke(() => BrowserService.Open(url));
+        _notificationService.ReleaseRequested += url => Dispatcher.Invoke(() =>
+            _browserService.Open(url, _mainViewModel?.ReleaseBrowserId));
         _httpClient = new HttpClient();
+        _downloadHttpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
 
         var storage = new AppStorageService(paths, _logger);
         _mainViewModel = new MainViewModel(
@@ -69,12 +76,21 @@ public partial class App : System.Windows.Application
             new CredentialTokenStore(),
             new StartupService(),
             _notificationService,
+            _browserService,
             _logger,
             _themeService);
         await _mainViewModel.InitializeAsync();
 
         _mainWindow = new MainWindow(_mainViewModel);
         MainWindow = _mainWindow;
+        _selfUpdateCoordinator = new SelfUpdateCoordinator(
+            new SelfUpdateClient(_httpClient),
+            new SelfUpdateDownloader(_downloadHttpClient, paths.UpdatesRoot),
+            _desktopSessionService,
+            _mainWindow,
+            _mainViewModel,
+            _logger,
+            ExitApplication);
         _showWindowRegistration = ThreadPool.RegisterWaitForSingleObject(
             _showWindowEvent,
             (_, _) => Dispatcher.BeginInvoke(_mainWindow.ShowAndActivate),
@@ -94,6 +110,8 @@ public partial class App : System.Windows.Application
         {
             _mainWindow.Show();
         }
+
+        _ = _selfUpdateCoordinator.CheckAndInstallAsync(_exitCancellation.Token);
 
         // 주기 타이머를 기다리지 않고 앱이 시작된 직후 한 번 확인한다.
         await _mainViewModel.CheckAllAsync(true);
@@ -121,12 +139,14 @@ public partial class App : System.Windows.Application
 
     private async void OnExit(object sender, ExitEventArgs e)
     {
+        _exitCancellation.Cancel();
         _showWindowRegistration?.Unregister(null);
         _monitorService?.Dispose();
         _trayService?.Dispose();
         _notificationService?.Dispose();
         _desktopSessionService?.Dispose();
         _themeService?.Dispose();
+        _downloadHttpClient?.Dispose();
         _httpClient?.Dispose();
         if (_logger is not null) await _logger.InfoAsync("앱 종료");
         if (_ownsSingleInstanceMutex)
@@ -135,6 +155,7 @@ public partial class App : System.Windows.Application
         }
         _singleInstanceMutex?.Dispose();
         _showWindowEvent?.Dispose();
+        _exitCancellation.Dispose();
     }
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

@@ -14,6 +14,7 @@ public sealed class AppSettings
     public int CheckIntervalMinutes { get; set; } = 30;
     public bool IncludePrereleases { get; set; }
     public AppThemeMode ThemeMode { get; set; } = AppThemeMode.System;
+    public string ReleaseBrowserId { get; set; } = "system";
 
     public static readonly int[] AllowedIntervals = [15, 30, 60, 180, 360];
 

@@ -14,6 +14,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly CredentialTokenStore _tokenStore;
     private readonly StartupService _startupService;
     private readonly NotificationService _notificationService;
+    private readonly BrowserService _browserService;
     private readonly FileLogger _logger;
     private readonly ThemeService? _themeService;
     private AppSettings _settings = new();
@@ -31,6 +32,7 @@ public sealed class MainViewModel : ObservableObject
         CredentialTokenStore tokenStore,
         StartupService startupService,
         NotificationService notificationService,
+        BrowserService browserService,
         FileLogger logger,
         ThemeService? themeService = null)
     {
@@ -39,6 +41,7 @@ public sealed class MainViewModel : ObservableObject
         _tokenStore = tokenStore;
         _startupService = startupService;
         _notificationService = notificationService;
+        _browserService = browserService;
         _logger = logger;
         _themeService = themeService;
         _notificationService.NotificationDelivered += OnNotificationDelivered;
@@ -51,11 +54,13 @@ public sealed class MainViewModel : ObservableObject
         ToggleSettingsCommand = new RelayCommand(() => IsSettingsOpen = !IsSettingsOpen);
         TestNotificationCommand = new RelayCommand(SendTestNotification);
         SaveSettingsCommand = new AsyncRelayCommand(SaveSettingsAsync);
+        ReleaseBrowsers = _browserService.GetAvailableBrowsers();
     }
 
     public ObservableCollection<RepositoryItemViewModel> Repositories { get; } = [];
     public IReadOnlyList<int> CheckIntervals { get; } = AppSettings.AllowedIntervals;
     public IReadOnlyList<AppThemeMode> ThemeModes { get; } = [AppThemeMode.System, AppThemeMode.Light, AppThemeMode.Dark];
+    public IReadOnlyList<ReleaseBrowserOption> ReleaseBrowsers { get; }
 
     public string RepositoryUrl
     {
@@ -124,6 +129,17 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged();
         }
     }
+    public string ReleaseBrowserId
+    {
+        get => _settings.ReleaseBrowserId;
+        set
+        {
+            var normalized = BrowserLaunchPolicy.NormalizeBrowserId(value, ReleaseBrowsers);
+            if (_settings.ReleaseBrowserId == normalized) return;
+            _settings.ReleaseBrowserId = normalized;
+            OnPropertyChanged();
+        }
+    }
     public string? GitHubToken { get => _gitHubToken; set => SetProperty(ref _gitHubToken, value); }
 
     public AsyncRelayCommand AddRepositoryCommand { get; }
@@ -138,10 +154,15 @@ public sealed class MainViewModel : ObservableObject
     public event Action<RepositoryItemViewModel>? DeleteRequested;
     public event Action? CheckIntervalChanged;
 
+    public void SetBannerMessage(string? message) => BannerMessage = message;
+
     public async Task InitializeAsync()
     {
         var loaded = await _storage.LoadAsync();
         _settings = loaded.Settings;
+        _settings.ReleaseBrowserId = BrowserLaunchPolicy.NormalizeBrowserId(
+            _settings.ReleaseBrowserId,
+            ReleaseBrowsers);
         _themeService?.Apply(_settings.ThemeMode);
         foreach (var repository in loaded.Repositories)
         {
@@ -318,7 +339,7 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task OpenReleaseAsync(RepositoryItemViewModel repository)
     {
-        BrowserService.Open(repository.Model.LatestReleaseUrl);
+        _browserService.Open(repository.Model.LatestReleaseUrl, ReleaseBrowserId);
         ReleaseStateMachine.Acknowledge(repository.Model);
         repository.Refresh();
         RaiseRepositorySummary();
@@ -352,6 +373,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(CheckIntervalMinutes));
         OnPropertyChanged(nameof(ThemeMode));
         OnPropertyChanged(nameof(IncludePrereleases));
+        OnPropertyChanged(nameof(ReleaseBrowserId));
     }
 
     private void RaiseRepositorySummary()

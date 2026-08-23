@@ -16,8 +16,14 @@ public sealed class GitHubService : IGitHubService
         {
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("GitHubReleaseWatcher/1.0");
         }
-        _httpClient.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-        _httpClient.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
+        if (!_httpClient.DefaultRequestHeaders.Accept.Any())
+        {
+            _httpClient.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        }
+        if (!_httpClient.DefaultRequestHeaders.Contains("X-GitHub-Api-Version"))
+        {
+            _httpClient.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
+        }
         _httpClient.Timeout = TimeSpan.FromSeconds(20);
     }
 

@@ -491,6 +491,34 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
 
+                            <!-- Release Page Browser -->
+                            <TextBlock Text="Release 페이지"
+                                       FontWeight="SemiBold"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource AccentTextBrush}"
+                                       Margin="0,0,0,8" />
+                            <TextBlock x:Name="ReleaseBrowserLabel"
+                                       Text="열 브라우저"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       Margin="0,0,0,6" />
+                            <ComboBox ItemsSource="{Binding ReleaseBrowsers}"
+                                      SelectedValuePath="Id"
+                                      SelectedValue="{Binding ReleaseBrowserId}"
+                                      MinHeight="38"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=ReleaseBrowserLabel}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding DisplayName}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <TextBlock Text="Release 보기와 알림 클릭에 동일하게 적용됩니다. 선택한 브라우저를 찾지 못하면 Windows 기본 브라우저로 엽니다."
+                                       FontSize="11.5"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       Margin="0,6,0,18" />
+
                             <!-- Notifications -->
                             <TextBlock Text="알림"
                                        FontWeight="SemiBold"
@@ -551,4 +579,3 @@
         </Grid>
     </Border>
 </Window>
-
