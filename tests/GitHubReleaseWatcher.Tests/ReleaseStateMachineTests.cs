@@ -76,6 +76,23 @@ public sealed class ReleaseStateMachineTests
     }
 
     [TestMethod]
+    public void NotificationClickAcknowledgesReleaseByItsUrl()
+    {
+        var repository = CreateRepository();
+        Apply(repository, "v1.0.0");
+        Apply(repository, "v1.1.0");
+
+        var acknowledged = ReleaseStateMachine.AcknowledgeByReleaseUrl(
+            [repository],
+            repository.LatestReleaseUrl);
+
+        Assert.AreSame(repository, acknowledged);
+        Assert.IsFalse(repository.HasUpdate);
+        Assert.AreEqual("v1.1.0", repository.LastKnownVersion);
+        Assert.AreEqual(RepositoryStatus.Current, repository.Status);
+    }
+
+    [TestMethod]
     public void NoReleaseIsHandledWithoutFailure()
     {
         var repository = CreateRepository();

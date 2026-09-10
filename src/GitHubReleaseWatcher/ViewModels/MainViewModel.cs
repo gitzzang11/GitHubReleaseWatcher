@@ -157,6 +157,30 @@ public sealed class MainViewModel : ObservableObject
 
     public void SetBannerMessage(string? message) => BannerMessage = message;
 
+    public async Task OpenReleaseFromNotificationAsync(string? releaseUrl)
+    {
+        _browserService.Open(releaseUrl, ReleaseBrowserId);
+        var acknowledged = ReleaseStateMachine.AcknowledgeByReleaseUrl(
+            Repositories.Select(item => item.Model),
+            releaseUrl);
+        if (acknowledged is null)
+        {
+            return;
+        }
+
+        Repositories.First(item => ReferenceEquals(item.Model, acknowledged)).Refresh();
+        RaiseRepositorySummary();
+
+        try
+        {
+            await _storage.SaveRepositoriesAsync(Repositories.Select(item => item.Model));
+        }
+        catch (Exception ex)
+        {
+            await _logger.ErrorAsync("알림에서 연 Release 확인 상태 저장 실패", ex);
+        }
+    }
+
     public async Task InitializeAsync()
     {
         var loaded = await _storage.LoadAsync();

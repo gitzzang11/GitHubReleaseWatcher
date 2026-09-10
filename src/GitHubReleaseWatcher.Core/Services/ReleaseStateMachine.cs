@@ -96,6 +96,26 @@ public static class ReleaseStateMachine
         repository.LastNotifiedVersion = repository.LatestVersion;
         repository.Status = RepositoryStatus.Current;
     }
+
+    public static RepositorySubscription? AcknowledgeByReleaseUrl(
+        IEnumerable<RepositorySubscription> repositories,
+        string? releaseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(releaseUrl))
+        {
+            return null;
+        }
+
+        var repository = repositories.FirstOrDefault(item =>
+            string.Equals(item.LatestReleaseUrl, releaseUrl, StringComparison.OrdinalIgnoreCase));
+        if (repository is null)
+        {
+            return null;
+        }
+
+        Acknowledge(repository);
+        return repository;
+    }
 }
 
 public sealed record ReleaseTransition(

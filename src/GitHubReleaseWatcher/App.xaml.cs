@@ -64,8 +64,7 @@ public partial class App : System.Windows.Application
         _browserService = new BrowserService(new BrowserCatalogService());
         _notificationService = new NotificationService(_logger, _desktopSessionService, _trayService);
         _notificationService.Register();
-        _notificationService.ReleaseRequested += url => Dispatcher.Invoke(() =>
-            _browserService.Open(url, _mainViewModel?.ReleaseBrowserId));
+        _notificationService.ReleaseRequested += OnReleaseRequested;
         _httpClient = new HttpClient();
         _downloadHttpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
 
@@ -127,6 +126,20 @@ public partial class App : System.Windows.Application
     {
         if (_mainViewModel is null || _monitorService is null) return;
         _monitorService.Start(TimeSpan.FromMinutes(_mainViewModel.CheckIntervalMinutes));
+    }
+
+    private void OnReleaseRequested(string url)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_mainViewModel is null)
+            {
+                _browserService?.Open(url, null);
+                return;
+            }
+
+            _ = _mainViewModel.OpenReleaseFromNotificationAsync(url);
+        });
     }
 
     private void ExitApplication()
