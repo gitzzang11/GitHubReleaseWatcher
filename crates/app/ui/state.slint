@@ -1,5 +1,12 @@
 export enum Status { current, update, checking, failed, no-releases }
 
+export enum NoteStyle { version, section, item, empty }
+
+export struct NoteLine {
+    style: NoteStyle,
+    text: string,
+}
+
 export struct RepositoryRow {
     id: string,
     name: string,
@@ -37,6 +44,9 @@ export global App {
     in property <string> dialog-title;
     in property <string> dialog-message;
     in property <bool> dialog-question;
+    in property <string> dialog-yes;
+    in property <string> dialog-no;
+    in property <[NoteLine]> dialog-notes;
 
     // Only the topmost layer takes keyboard focus: 0 page, 1 settings, 2 dialog.
     out property <int> layer: dialog-open ? 2 : settings-open ? 1 : 0;
@@ -46,6 +56,7 @@ export global App {
     callback check-all();
     callback check-one(string);
     callback open-release(string);
+    callback open-notes(string);
     callback delete(string);
     callback open-settings();
     callback cancel-settings();

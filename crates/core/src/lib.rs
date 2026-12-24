@@ -6,6 +6,7 @@ pub mod browsers;
 pub mod github;
 pub mod http;
 pub mod model;
+pub mod notes;
 pub mod releases;
 pub mod self_update;
 pub mod store;

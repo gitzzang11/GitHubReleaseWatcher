@@ -49,6 +49,7 @@ export component Button inherits Rectangle {
     in property <int> layer;
     in property <length> font-size: 13px;
     in property <length> pad: 14px;
+    in property <length> least-width;
     callback clicked();
     property <float> alpha: root.enabled ? 1 : 0.45;
     property <color> fill: root.accent
@@ -56,7 +57,7 @@ export component Button inherits Rectangle {
         : (touch.pressed ? Theme.control-pressed : touch.has-hover ? Theme.control-hover : Theme.control);
     forward-focus: keys;
     min-height: 32px;
-    min-width: label.preferred-width + 2 * root.pad;
+    min-width: max(root.least-width, label.preferred-width + 2 * root.pad);
     horizontal-stretch: 0;
     vertical-stretch: 0;
     border-radius: 6px;

@@ -10,6 +10,8 @@ use url::Url;
 
 use crate::http::{self, HttpError, Request, Response, Transport};
 use crate::model::Repository;
+use crate::notes::Note;
+use crate::same;
 
 const API_HOST: &str = "api.github.com";
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -41,6 +43,7 @@ pub enum Answer {
 struct ReleaseDto {
     tag_name: Option<String>,
     html_url: Option<String>,
+    body: Option<String>,
     #[serde(default)]
     draft: bool,
     #[serde(default)]
@@ -49,12 +52,14 @@ struct ReleaseDto {
     created_at: Option<DateTime<FixedOffset>>,
 }
 
-pub fn latest_release(
+const NO_TAG: &str = "(버전 없음)";
+
+fn get_releases(
     transport: &dyn Transport,
     repository: &Repository,
-    include_prereleases: bool,
     token: Option<&str>,
-) -> Answer {
+    etag: Option<String>,
+) -> Result<Response, &'static str> {
     let mut url = api_url(&[
         "repos",
         &repository.owner,
@@ -62,36 +67,68 @@ pub fn latest_release(
         "releases",
     ]);
     url.set_query(Some("per_page=30"));
+    get_api(transport, url, token, etag).map_err(|error| match error {
+        HttpError::Timeout => "GitHub 응답 시간이 초과됐습니다",
+        HttpError::Network => "네트워크 연결을 확인해 주세요",
+        HttpError::Untrusted => "GitHub 확인 실패",
+    })
+}
+
+fn refusal(response: &Response) -> Option<&'static str> {
+    if response.is_rate_limited() {
+        Some("GitHub 요청 한도에 도달했습니다")
+    } else if !response.is_success() {
+        Some("GitHub 확인 실패")
+    } else {
+        None
+    }
+}
+
+/// Published releases, newest first.
+fn read_releases(response: Response) -> Result<Vec<ReleaseDto>, &'static str> {
+    let mut releases: Vec<ReleaseDto> = read_json(response).map_err(|error| match error {
+        ReadError::Timeout => "GitHub 응답 시간이 초과됐습니다",
+        ReadError::Network => "네트워크 연결을 확인해 주세요",
+        ReadError::Malformed => "GitHub 응답을 읽을 수 없습니다",
+    })?;
+    releases.retain(|release| !release.draft);
+    releases.sort_by_key(|release| std::cmp::Reverse(release.published_at.or(release.created_at)));
+    Ok(releases)
+}
+
+pub fn latest_release(
+    transport: &dyn Transport,
+    repository: &Repository,
+    include_prereleases: bool,
+    token: Option<&str>,
+) -> Answer {
     let etag = repository.e_tag.as_deref().and_then(strong_tag);
-    let response = match get_api(transport, url, token, etag) {
+    let response = match get_releases(transport, repository, token, etag) {
         Ok(response) => response,
-        Err(HttpError::Timeout) => return Answer::Failed("GitHub 응답 시간이 초과됐습니다"),
-        Err(HttpError::Network) => return Answer::Failed("네트워크 연결을 확인해 주세요"),
-        Err(HttpError::Untrusted) => return Answer::Failed("GitHub 확인 실패"),
+        Err(message) => return Answer::Failed(message),
     };
     match response.status {
         304 => return Answer::NotModified,
         404 => return Answer::NotFound,
-        _ if response.is_rate_limited() => {
-            return Answer::Failed("GitHub 요청 한도에 도달했습니다");
+        _ => {
+            if let Some(message) = refusal(&response) {
+                return Answer::Failed(message);
+            }
         }
-        _ if !response.is_success() => return Answer::Failed("GitHub 확인 실패"),
-        _ => {}
     }
 
     let etag = response.etag.as_deref().and_then(strong_tag);
-    let mut releases: Vec<ReleaseDto> = match read_json(response) {
+    let releases = match read_releases(response) {
         Ok(releases) => releases,
-        Err(ReadError::Timeout) => return Answer::Failed("GitHub 응답 시간이 초과됐습니다"),
-        Err(ReadError::Network) => return Answer::Failed("네트워크 연결을 확인해 주세요"),
-        Err(ReadError::Malformed) => return Answer::Failed("GitHub 응답을 읽을 수 없습니다"),
+        Err(message) => return Answer::Failed(message),
     };
-    releases.retain(|release| !release.draft && (include_prereleases || !release.prerelease));
-    releases.sort_by_key(|release| std::cmp::Reverse(release.published_at.or(release.created_at)));
-    match releases.into_iter().next() {
+    let latest = releases
+        .into_iter()
+        .find(|release| include_prereleases || !release.prerelease);
+    match latest {
         Some(latest) => Answer::Release {
             release: Release {
-                tag: latest.tag_name.unwrap_or_else(|| "(버전 없음)".to_owned()),
+                tag: latest.tag_name.unwrap_or_else(|| NO_TAG.to_owned()),
                 url: latest
                     .html_url
                     .unwrap_or_else(|| repository.repository_url.clone()),
@@ -100,6 +137,46 @@ pub fn latest_release(
         },
         None => Answer::NoReleases { etag },
     }
+}
+
+/// What the releases the user has not seen say, or the newest one when nothing is waiting.
+pub fn release_notes(
+    transport: &dyn Transport,
+    repository: &Repository,
+    include_prereleases: bool,
+    token: Option<&str>,
+) -> Result<Vec<Note>, &'static str> {
+    let response = get_releases(transport, repository, token, None)?;
+    if response.status == 404 {
+        return Err("저장소를 찾을 수 없습니다");
+    }
+    if let Some(message) = refusal(&response) {
+        return Err(message);
+    }
+    let known = repository
+        .last_known_version
+        .as_deref()
+        .filter(|_| repository.has_update());
+    let mut releases = read_releases(response)?;
+    let wanted = |release: &ReleaseDto| include_prereleases || !release.prerelease;
+    let count = known.map_or(1, |known| {
+        releases
+            .iter()
+            // Before filtering, so a seen prerelease still ends the list.
+            .take_while(|release| !same(release.tag_name.as_deref().unwrap_or(NO_TAG), known))
+            .filter(|release| wanted(release))
+            .count()
+    });
+    releases.retain(wanted);
+    Ok(releases
+        .into_iter()
+        // The card still shows the newest one when the seen version is a hidden prerelease above it.
+        .take(count.max(1))
+        .map(|release| Note {
+            tag: release.tag_name.unwrap_or_else(|| NO_TAG.to_owned()),
+            body: release.body.unwrap_or_default(),
+        })
+        .collect())
 }
 
 pub(crate) fn api_url(segments: &[&str]) -> Url {
@@ -201,6 +278,46 @@ mod tests {
         assert_eq!(
             transport.urls()[0],
             "https://api.github.com/repos/o/r/releases?per_page=30"
+        );
+    }
+
+    #[test]
+    fn notes_cover_every_unseen_release_and_otherwise_only_the_newest() {
+        let transport = FakeTransport::new(|_| {
+            Ok(respond(
+                200,
+                r#"[
+                    {"tag_name":"v1","body":"one","published_at":"2026-01-01T00:00:00Z"},
+                    {"tag_name":"v3","body":null,"published_at":"2026-01-03T00:00:00Z"},
+                    {"tag_name":"v2","body":"two","published_at":"2026-01-02T00:00:00Z"},
+                    {"tag_name":"v4-beta","prerelease":true,"published_at":"2026-01-04T00:00:00Z"}
+                ]"#,
+            ))
+        });
+        let tags = |repository: &Repository| -> Vec<String> {
+            release_notes(&transport, repository, false, None)
+                .unwrap()
+                .into_iter()
+                .map(|note| note.tag)
+                .collect()
+        };
+        let mut repository = repository();
+        repository.e_tag = Some("\"cached\"".to_owned());
+        repository.last_known_version = Some("v1".to_owned());
+        repository.latest_version = Some("v3".to_owned());
+        assert_eq!(tags(&repository), ["v3", "v2"]);
+        repository.last_known_version = Some("v3".to_owned());
+        assert_eq!(tags(&repository), ["v3"]);
+        // Seen version above the newest one the filter still allows.
+        repository.last_known_version = Some("v4-beta".to_owned());
+        assert_eq!(tags(&repository), ["v3"]);
+        let seen = transport.seen.lock().unwrap();
+        assert!(
+            !seen[0]
+                .headers
+                .iter()
+                .any(|header| header.0 == "If-None-Match"),
+            "a 304 would carry no notes"
         );
     }
 

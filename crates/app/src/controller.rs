@@ -9,6 +9,7 @@ use chrono::{DateTime, FixedOffset};
 use uuid::Uuid;
 use watcher_core::github::Answer;
 use watcher_core::model::{Repository, RepositoryStatus, Settings, ThemeMode};
+use watcher_core::notes::{self, Line, Note};
 use watcher_core::releases::{self, Pending};
 use watcher_core::self_update::Update;
 use watcher_core::store::Loaded;
@@ -44,6 +45,11 @@ pub enum Event {
     CheckAll,
     CheckOne(Uuid),
     OpenRelease(Uuid),
+    OpenNotes(Uuid),
+    NotesFetched {
+        repository: Uuid,
+        result: Result<Vec<Note>, &'static str>,
+    },
     AskDelete(Uuid),
     OpenSettings,
     CancelSettings,
@@ -73,6 +79,8 @@ pub trait Host {
     fn info(&self, message: &str);
     fn error(&self, message: &str);
     fn fetch(&self, fetch: Fetch);
+    /// Answered by `Event::NotesFetched`.
+    fn fetch_notes(&self, fetch: Fetch);
     fn check_update(&self, token: &str);
     fn download_update(&self, update: &Update);
     fn start_installer(&self, path: &std::path::Path) -> bool;
@@ -125,7 +133,35 @@ pub struct Dialog {
     pub message: String,
     /// A yes-or-no question instead of a plain message.
     pub question: bool,
+    pub yes: &'static str,
+    pub no: &'static str,
+    /// Release notes listed below the message.
+    pub notes: Vec<Line>,
     about: About,
+}
+
+impl Dialog {
+    fn message(title: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            message: message.into(),
+            question: false,
+            yes: "확인",
+            no: "",
+            notes: Vec::new(),
+            about: About::Nothing,
+        }
+    }
+
+    fn question(title: impl Into<String>, message: impl Into<String>, about: About) -> Self {
+        Self {
+            question: true,
+            yes: "예",
+            no: "아니요",
+            about,
+            ..Self::message(title, message)
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,6 +169,7 @@ enum About {
     Nothing,
     Delete(Uuid),
     Update(Update),
+    Notes(Uuid),
 }
 
 enum Job {
@@ -235,6 +272,8 @@ impl<H: Host> Controller<H> {
             Event::CheckAll => self.check_all(),
             Event::CheckOne(id) => self.check_one(id),
             Event::OpenRelease(id) => self.open_release(id),
+            Event::OpenNotes(id) => self.open_notes(id),
+            Event::NotesFetched { repository, result } => self.notes_fetched(repository, result),
             Event::AskDelete(id) => self.ask_delete(id),
             Event::OpenSettings => {
                 self.host.fill_settings(&self.settings, &self.token);
@@ -335,11 +374,15 @@ impl<H: Host> Controller<H> {
     // Checking
 
     fn fetch(&self, repository: Repository) {
-        self.host.fetch(Fetch {
+        self.host.fetch(self.request(repository));
+    }
+
+    fn request(&self, repository: Repository) -> Fetch {
+        Fetch {
             repository,
             include_prereleases: self.settings.include_prereleases,
             token: self.token.clone(),
-        });
+        }
     }
 
     fn check_all(&mut self) {
@@ -560,6 +603,41 @@ impl<H: Host> Controller<H> {
         self.save_repositories();
     }
 
+    // Release notes
+
+    fn open_notes(&mut self, id: Uuid) {
+        let Some(index) = self.position(id) else {
+            return;
+        };
+        let repository = self.repositories[index].clone();
+        self.dialogs.push_back(Dialog {
+            yes: "Release 보기",
+            no: "닫기",
+            ..Dialog::question(
+                format!("{} 변경 내용", repository.repository),
+                "불러오는 중…",
+                About::Notes(id),
+            )
+        });
+        self.host.fetch_notes(self.request(repository));
+    }
+
+    fn notes_fetched(&mut self, id: Uuid, result: Result<Vec<Note>, &'static str>) {
+        // Closed meanwhile when there is no such dialog.
+        let Some(dialog) = self
+            .dialogs
+            .iter_mut()
+            .find(|dialog| dialog.about == About::Notes(id))
+        else {
+            return;
+        };
+        (dialog.message, dialog.notes) = match result {
+            Ok(found) if found.is_empty() => ("표시할 Release가 없습니다".to_owned(), Vec::new()),
+            Ok(found) => (String::new(), notes::lines(&found)),
+            Err(message) => (message.to_owned(), Vec::new()),
+        };
+    }
+
     // Settings
 
     fn save_settings(&mut self, mut settings: Settings, token: String) {
@@ -599,15 +677,14 @@ impl<H: Host> Controller<H> {
 
     fn ask_delete(&mut self, id: Uuid) {
         if let Some(index) = self.position(id) {
-            self.dialogs.push_back(Dialog {
-                title: "저장소 삭제".to_owned(),
-                message: format!(
+            self.dialogs.push_back(Dialog::question(
+                "저장소 삭제",
+                format!(
                     "{} 저장소 감시를 중지할까요?",
                     self.repositories[index].full_name()
                 ),
-                question: true,
-                about: About::Delete(id),
-            });
+                About::Delete(id),
+            ));
         }
     }
 
@@ -634,7 +711,8 @@ impl<H: Host> Controller<H> {
                 "사용자가 앱 업데이트를 나중으로 미룸: {}",
                 update.version
             )),
-            About::Nothing | About::Delete(_) => {}
+            About::Notes(id) if yes => self.open_release(id),
+            About::Nothing | About::Delete(_) | About::Notes(_) => {}
         }
     }
 
@@ -657,13 +735,18 @@ impl<H: Host> Controller<H> {
 
     fn ask_update(&mut self, update: Update) {
         self.dialogs.push_back(Dialog {
-            title: "앱 업데이트".to_owned(),
-            message: format!(
-                "GitHub Release Watcher {} 버전을 사용할 수 있습니다.\n\n지금 다운로드하고 업데이트할까요?",
-                update.version
-            ),
-            question: true,
-            about: About::Update(update),
+            notes: notes::lines(&[Note {
+                tag: format!("v{}", update.version),
+                body: update.notes.clone(),
+            }]),
+            ..Dialog::question(
+                "앱 업데이트",
+                format!(
+                    "GitHub Release Watcher {} 버전을 사용할 수 있습니다.\n지금 다운로드하고 업데이트할까요?",
+                    update.version
+                ),
+                About::Update(update),
+            )
         });
         self.host.show_window();
     }
@@ -682,12 +765,8 @@ impl<H: Host> Controller<H> {
                 self.banner = message.to_owned();
                 self.host
                     .error(&format!("앱 업데이트 다운로드 실패: {message}"));
-                self.dialogs.push_back(Dialog {
-                    title: "앱 업데이트".to_owned(),
-                    message: message.to_owned(),
-                    question: false,
-                    about: About::Nothing,
-                });
+                self.dialogs
+                    .push_back(Dialog::message("앱 업데이트", message));
                 self.host.show_window();
             }
         }
@@ -718,11 +797,6 @@ fn report<T>(
         Ok(_) => return true,
     };
     host.error(&format!("{what} 로드 실패 | {message}"));
-    dialogs.push_back(Dialog {
-        title: "GitHub Release Watcher".to_owned(),
-        message,
-        question: false,
-        about: About::Nothing,
-    });
+    dialogs.push_back(Dialog::message("GitHub Release Watcher", message));
     may_save
 }

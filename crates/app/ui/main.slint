@@ -1,9 +1,9 @@
 import { Theme } from "theme.slint";
-import { App, RepositoryRow, Status } from "state.slint";
+import { App, NoteLine, NoteStyle, RepositoryRow, Status } from "state.slint";
 import { Button, CaptionButton, Field, Icon, IconButton, IconKind, Scroll } from "widgets.slint";
 import { SettingsDrawer } from "settings.slint";
 
-export { Theme, App, RepositoryRow, Status }
+export { Theme, App, NoteLine, NoteStyle, RepositoryRow, Status }
 
 component TitleBar inherits Rectangle {
     in property <bool> maximized;
@@ -302,6 +302,14 @@ component RepositoryCard inherits Card {
             }
             Rectangle { width: 0px; }
             Button {
+                text: "변경 내용";
+                font-size: 12px;
+                pad: 10px;
+                height: 30px;
+                enabled: root.repository.can-open;
+                clicked => { App.open-notes(root.repository.id); }
+            }
+            Button {
                 text: "Release 보기";
                 font-size: 12px;
                 pad: 10px;
@@ -342,6 +350,28 @@ component EmptyCard inherits Card {
     }
 }
 
+component NoteRow inherits VerticalLayout {
+    in property <NoteLine> line;
+    padding-top: root.line.style == NoteStyle.version ? 8px : root.line.style == NoteStyle.section ? 6px : 2px;
+    HorizontalLayout {
+        spacing: 6px;
+        if root.line.style == NoteStyle.item: Text {
+            text: "•";
+            color: Theme.secondary;
+            vertical-alignment: top;
+        }
+        Text {
+            text: root.line.text;
+            font-size: root.line.style == NoteStyle.version ? 14px : 12.5px;
+            font-weight: root.line.style == NoteStyle.version || root.line.style == NoteStyle.section ? 600 : 400;
+            color: root.line.style == NoteStyle.section ? Theme.accent-text
+                : root.line.style == NoteStyle.empty ? Theme.secondary : Theme.text;
+            horizontal-stretch: 1;
+            wrap: word-wrap;
+        }
+    }
+}
+
 component Dialog inherits Rectangle {
     background: Theme.overlay;
     // One dialog can follow another without this element being created again.
@@ -353,7 +383,7 @@ component Dialog inherits Rectangle {
     init => { root.focus-safe-answer(); }
     TouchArea { }
     Rectangle {
-        width: min(420px, parent.width - 48px);
+        width: min(App.dialog-notes.length > 0 ? 540px : 420px, parent.width - 48px);
         height: content.preferred-height;
         border-radius: 8px;
         border-width: 1px;
@@ -369,27 +399,43 @@ component Dialog inherits Rectangle {
                 font-weight: 600;
                 color: Theme.text;
             }
-            Rectangle { height: 10px; }
-            Text {
-                text: App.dialog-message;
-                color: Theme.text;
-                wrap: word-wrap;
+            if App.dialog-message != "": VerticalLayout {
+                padding-top: 10px;
+                Text {
+                    text: App.dialog-message;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+            if App.dialog-notes.length > 0: VerticalLayout {
+                padding-top: 10px;
+                Scroll {
+                    height: min(list.preferred-height, root.height - 220px);
+                    content-height: list.preferred-height;
+                    list := VerticalLayout {
+                        x: 0;
+                        y: 0;
+                        width: parent.width - 14px;
+                        height: self.preferred-height;
+                        for line in App.dialog-notes: NoteRow { line: line; }
+                    }
+                }
             }
             Rectangle { height: 20px; }
             HorizontalLayout {
                 alignment: end;
                 spacing: 8px;
                 yes := Button {
-                    text: App.dialog-question ? "예" : "확인";
+                    text: App.dialog-yes;
                     accent: true;
                     layer: 2;
-                    min-width: 76px;
+                    least-width: 76px;
                     clicked => { App.answer(true); }
                 }
                 no := Button {
                     visible: App.dialog-question;
                     width: App.dialog-question ? 76px : 0px;
-                    text: "아니요";
+                    text: App.dialog-no;
                     layer: 2;
                     clicked => { App.answer(false); }
                 }

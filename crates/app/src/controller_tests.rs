@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, FixedOffset, Local};
 use watcher_core::github::{Answer, Release};
 use watcher_core::model::{Repository, RepositoryStatus, Settings, ThemeMode};
+use watcher_core::notes::{Line, Note};
 use watcher_core::self_update::Update;
 use watcher_core::store::Loaded;
 
@@ -45,6 +46,9 @@ impl Host for Fake {
     }
     fn fetch(&self, fetch: Fetch) {
         self.fetches.borrow_mut().push(fetch);
+    }
+    fn fetch_notes(&self, fetch: Fetch) {
+        self.call(format!("notes {}", fetch.repository.repository));
     }
     fn check_update(&self, _: &str) {
         self.call("check update");
@@ -180,6 +184,7 @@ fn update() -> Update {
         installer_name: "setup.exe".to_owned(),
         installer_url: String::new(),
         checksum_url: String::new(),
+        notes: "- feat: search".to_owned(),
     }
 }
 
@@ -443,6 +448,38 @@ fn updating_waits_for_the_desktop_asks_and_quits_after_the_installer_started() {
     controller.handle(Event::UpdateDownloaded(Ok("setup.exe".into())));
     let calls = controller.host.calls.take();
     assert_eq!(calls, ["install setup.exe", "quit"]);
+}
+
+#[test]
+fn release_notes_load_into_the_open_dialog_and_can_open_the_release() {
+    let mut controller = controller(&["a"]);
+    let id = controller.view().rows[0].id;
+    let found = || {
+        Ok(vec![Note {
+            tag: "v2".to_owned(),
+            body: "- fix: crash".to_owned(),
+        }])
+    };
+    controller.handle(Event::OpenNotes(id));
+    assert!(took(&controller, "notes a"));
+    assert!(controller.view().dialog.unwrap().notes.is_empty());
+    controller.handle(Event::NotesFetched {
+        repository: id,
+        result: found(),
+    });
+    let dialog = controller.view().dialog.unwrap();
+    assert!(dialog.notes.contains(&Line::Item("fix: crash".to_owned())));
+    controller.handle(Event::Answer(true));
+    assert!(took(&controller, &format!("open system {}", url("v1"))));
+
+    // An answer that arrives after closing shows nothing.
+    controller.handle(Event::OpenNotes(id));
+    controller.handle(Event::Answer(false));
+    controller.handle(Event::NotesFetched {
+        repository: id,
+        result: found(),
+    });
+    assert!(controller.view().dialog.is_none());
 }
 
 #[test]

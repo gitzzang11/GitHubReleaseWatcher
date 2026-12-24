@@ -13,6 +13,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 use uuid::Uuid;
 use watcher_core::browsers::Browser;
 use watcher_core::model::{CHECK_INTERVALS, Repository, RepositoryStatus, Settings, ThemeMode};
+use watcher_core::notes::Line;
 use watcher_core::self_update::{self, Update};
 use watcher_core::{github, store, text};
 
@@ -23,7 +24,7 @@ use crate::win::http::WinHttp;
 use crate::win::shell::{self, Shell, ShellEvent};
 use crate::win::toast::{Toast, Toasts};
 use crate::win::{browser, credential, startup, window};
-use crate::{App, MainWindow, RepositoryRow, Status, Theme};
+use crate::{App, MainWindow, NoteLine, NoteStyle, RepositoryRow, Status, Theme};
 
 const WINDOW_SIZE: (f32, f32) = (820.0, 720.0);
 /// How often to look for an unlocked desktop while something waits for it.
@@ -175,6 +176,10 @@ impl Desktop {
             app.set_dialog_title(dialog.title.as_str().into());
             app.set_dialog_message(dialog.message.as_str().into());
             app.set_dialog_question(dialog.question);
+            app.set_dialog_yes(dialog.yes.into());
+            app.set_dialog_no(dialog.no.into());
+            let notes: Vec<NoteLine> = dialog.notes.iter().map(slint_line).collect();
+            app.set_dialog_notes(ModelRc::new(VecModel::from(notes)));
         }
         app.set_dialog_open(view.dialog.is_some());
     }
@@ -186,6 +191,19 @@ impl Desktop {
             ThemeMode::Dark => true,
         };
         self.window.global::<Theme>().set_dark(dark);
+    }
+}
+
+fn slint_line(line: &Line) -> NoteLine {
+    let (style, text) = match line {
+        Line::Version(tag) => (NoteStyle::Version, tag.as_str()),
+        Line::Section(title) => (NoteStyle::Section, *title),
+        Line::Item(text) => (NoteStyle::Item, text.as_str()),
+        Line::Empty => (NoteStyle::Empty, "변경 내용이 없습니다"),
+    };
+    NoteLine {
+        style,
+        text: text.into(),
     }
 }
 
@@ -221,6 +239,7 @@ fn connect(window: &MainWindow) {
     app.on_check_all(|| send(Event::CheckAll));
     app.on_check_one(with_id(Event::CheckOne));
     app.on_open_release(with_id(Event::OpenRelease));
+    app.on_open_notes(with_id(Event::OpenNotes));
     app.on_delete(with_id(Event::AskDelete));
     app.on_open_settings(|| send(Event::OpenSettings));
     app.on_cancel_settings(|| send(Event::CancelSettings));
@@ -343,6 +362,21 @@ impl Host for Desktop {
             send(Event::Fetched {
                 fetch: Box::new(fetch),
                 answer,
+            });
+        });
+    }
+
+    fn fetch_notes(&self, fetch: Fetch) {
+        std::thread::spawn(move || {
+            let result = github::release_notes(
+                &WinHttp,
+                &fetch.repository,
+                fetch.include_prereleases,
+                Some(&fetch.token),
+            );
+            send(Event::NotesFetched {
+                repository: fetch.repository.id,
+                result,
             });
         });
     }

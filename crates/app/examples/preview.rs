@@ -8,7 +8,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use slint::{ComponentHandle, ModelRc, PhysicalSize, SharedString, VecModel};
-use watcher_app::{App, MainWindow, RepositoryRow, Status, Theme};
+use watcher_app::{App, MainWindow, NoteLine, NoteStyle, RepositoryRow, Status, Theme};
 
 fn row(name: &str, owner: &str, badge: &str, status: Status, text: &str) -> RepositoryRow {
     RepositoryRow {
@@ -89,9 +89,30 @@ fn main() {
     app.set_token("sample-token".into());
     app.set_dialog_title("앱 업데이트".into());
     app.set_dialog_message(
-        "GitHub Release Watcher 2.0.1 버전을 사용할 수 있습니다.\n\n지금 다운로드하고 업데이트할까요?".into(),
+        "GitHub Release Watcher 2.1.0 버전을 사용할 수 있습니다.\n지금 다운로드하고 업데이트할까요?".into(),
     );
     app.set_dialog_question(true);
+    app.set_dialog_yes("예".into());
+    app.set_dialog_no("아니요".into());
+    let note = |style, text: &str| NoteLine {
+        style,
+        text: text.into(),
+    };
+    let mut notes = vec![
+        note(NoteStyle::Version, "v2.1.0"),
+        note(NoteStyle::Section, "새 기능"),
+        note(
+            NoteStyle::Item,
+            "저장소의 변경 내용을 앱 안에서 볼 수 있습니다",
+        ),
+        note(NoteStyle::Section, "수정"),
+    ];
+    notes.extend((0..20).map(|_| {
+        note(
+            NoteStyle::Item,
+            "fix: a long line that has to wrap onto the next one because it does not fit into the dialog at all",
+        )
+    }));
 
     for (theme, dark) in [("dark", true), ("light", false)] {
         window.global::<Theme>().set_dark(dark);
@@ -121,6 +142,9 @@ fn main() {
             app.set_settings_open(false);
             app.set_dialog_open(true);
             shot("dialog");
+            app.set_dialog_notes(ModelRc::new(VecModel::from(notes.clone())));
+            shot("notes");
+            app.set_dialog_notes(ModelRc::default());
             app.set_dialog_open(false);
         }
     }

@@ -48,6 +48,7 @@ Visual Studio 없이 LLVM 도구만으로 빌드합니다.
 - `GitHubReleaseWatcher-Setup-2.0.1.0.exe`
 - `GitHubReleaseWatcher-Setup-2.0.1.0.exe.sha256`
 
+Release 설명은 앱 업데이트 확인창에 보입니다. `## 새 기능`, `## 수정` 제목 아래에 목록으로 적으면 나눠서 보여 줍니다.
 버전은 `Cargo.toml`의 `[workspace.package]`에서 바꿉니다.
 
 ## 구성

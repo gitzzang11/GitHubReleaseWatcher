@@ -30,11 +30,13 @@ pub struct Update {
     pub installer_name: String,
     pub installer_url: String,
     pub checksum_url: String,
+    pub notes: String,
 }
 
 #[derive(Deserialize)]
 struct ReleaseDto {
     tag_name: Option<String>,
+    body: Option<String>,
     #[serde(default)]
     draft: bool,
     #[serde(default)]
@@ -110,6 +112,7 @@ fn evaluate(current: &str, release: &ReleaseDto) -> Option<Update> {
         installer_name: installer.name.clone(),
         installer_url: installer.browser_download_url.clone(),
         checksum_url: checksum.browser_download_url.clone(),
+        notes: release.body.clone().unwrap_or_default(),
     })
 }
 
@@ -230,6 +233,7 @@ mod tests {
         };
         ReleaseDto {
             tag_name: Some(tag.to_owned()),
+            body: None,
             draft: false,
             prerelease: false,
             assets: vec![asset(installer, "installer"), asset(checksum, "checksum")],
@@ -287,6 +291,7 @@ mod tests {
             installer_name: setup("2.0.1.0").0,
             installer_url: "https://github.com/download/installer".to_owned(),
             checksum_url: "https://github.com/download/checksum".to_owned(),
+            notes: String::new(),
         }
     }
 
