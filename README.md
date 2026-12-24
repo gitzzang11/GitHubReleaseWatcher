@@ -43,10 +43,10 @@ Visual Studio 없이 LLVM 도구만으로 빌드합니다.
 
 ## 배포
 
-앱은 `gitzzang11/GitHubReleaseWatcher`의 최신 정식 Release에서 업데이트를 찾습니다. 1.x 사용자도 같은 방식으로 2.x를 받습니다. 태그는 `v2.0.0` 형식이어야 하고, 아래 두 파일을 이름 그대로 올려야 합니다.
+앱은 `gitzzang11/GitHubReleaseWatcher`의 최신 정식 Release에서 업데이트를 찾습니다. 1.x 사용자도 같은 방식으로 2.x를 받습니다. 태그는 `v2.0.1` 형식이어야 하고, 아래 두 파일을 이름 그대로 올려야 합니다.
 
-- `GitHubReleaseWatcher-Setup-2.0.0.0.exe`
-- `GitHubReleaseWatcher-Setup-2.0.0.0.exe.sha256`
+- `GitHubReleaseWatcher-Setup-2.0.1.0.exe`
+- `GitHubReleaseWatcher-Setup-2.0.1.0.exe.sha256`
 
 버전은 `Cargo.toml`의 `[workspace.package]`에서 바꿉니다.
 

@@ -402,7 +402,8 @@ export component MainWindow inherits Window {
     title: "GitHub Release Watcher";
     icon: @image-url("../assets/AppIcon.png");
     no-frame: true;
-    resize-border-width: 6px;
+    // The border takes clicks before the title bar, which reaches the screen edge when maximized.
+    resize-border-width: root.maximized ? 0px : 6px;
     preferred-width: 820px;
     preferred-height: 720px;
     min-width: 620px;
