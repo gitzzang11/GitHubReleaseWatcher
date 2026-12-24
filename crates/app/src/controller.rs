@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use chrono::{DateTime, FixedOffset};
 use uuid::Uuid;
 use watcher_core::github::Answer;
+use watcher_core::installed::{self, Program};
 use watcher_core::model::{Repository, RepositoryStatus, Settings, ThemeMode};
 use watcher_core::notes::{self, Line, Note};
 use watcher_core::releases::{self, Pending};
@@ -15,6 +16,10 @@ use watcher_core::self_update::Update;
 use watcher_core::store::Loaded;
 use watcher_core::text::relative_time;
 use watcher_core::{address, same};
+
+/// The choices above the programs in the list a repository is linked from.
+const FIND_PROGRAM: &str = "자동으로 찾기";
+const NO_PROGRAM: &str = "연결 안 함";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
@@ -46,6 +51,9 @@ pub enum Event {
     CheckOne(Uuid),
     OpenRelease(Uuid),
     OpenNotes(Uuid),
+    AskProgram(Uuid),
+    /// A row of the open dialog's choices.
+    Choose(usize),
     NotesFetched {
         repository: Uuid,
         result: Result<Vec<Note>, &'static str>,
@@ -81,6 +89,7 @@ pub trait Host {
     fn fetch(&self, fetch: Fetch);
     /// Answered by `Event::NotesFetched`.
     fn fetch_notes(&self, fetch: Fetch);
+    fn programs(&self) -> Vec<Program>;
     fn check_update(&self, token: &str);
     fn download_update(&self, update: &Update);
     fn start_installer(&self, path: &std::path::Path) -> bool;
@@ -113,6 +122,8 @@ pub struct Row {
     pub status_text: String,
     pub last_checked: String,
     pub can_open: bool,
+    /// Name and version of the installed program it is compared with, or empty.
+    pub installed: String,
 }
 
 #[derive(Default)]
@@ -137,6 +148,8 @@ pub struct Dialog {
     pub no: &'static str,
     /// Release notes listed below the message.
     pub notes: Vec<Line>,
+    /// Rows the user picks one of.
+    pub choices: Vec<String>,
     about: About,
 }
 
@@ -149,6 +162,7 @@ impl Dialog {
             yes: "확인",
             no: "",
             notes: Vec::new(),
+            choices: Vec::new(),
             about: About::Nothing,
         }
     }
@@ -170,6 +184,8 @@ enum About {
     Delete(Uuid),
     Update(Update),
     Notes(Uuid),
+    /// The titles offered after the two fixed choices.
+    Program(Uuid, Vec<String>),
 }
 
 enum Job {
@@ -196,6 +212,7 @@ pub struct Controller<H: Host> {
     dialogs: VecDeque<Dialog>,
     deferred: Vec<Notice>,
     waiting_update: Option<Update>,
+    programs: Vec<Program>,
 }
 
 impl<H: Host> Controller<H> {
@@ -244,6 +261,7 @@ impl<H: Host> Controller<H> {
             dialogs,
             deferred: Vec::new(),
             waiting_update: None,
+            programs: Vec::new(),
         }
     }
 
@@ -273,6 +291,8 @@ impl<H: Host> Controller<H> {
             Event::CheckOne(id) => self.check_one(id),
             Event::OpenRelease(id) => self.open_release(id),
             Event::OpenNotes(id) => self.open_notes(id),
+            Event::AskProgram(id) => self.ask_program(id),
+            Event::Choose(index) => self.choose(index),
             Event::NotesFetched { repository, result } => self.notes_fetched(repository, result),
             Event::AskDelete(id) => self.ask_delete(id),
             Event::OpenSettings => {
@@ -301,7 +321,11 @@ impl<H: Host> Controller<H> {
                     self.host.quit();
                 }
             }
-            Event::ShowWindow => self.host.show_window(),
+            Event::ShowWindow => {
+                // The user may have updated something since the last check.
+                self.refresh_installed();
+                self.host.show_window();
+            }
             Event::NotificationClicked(url) => self.open_from_notification(&url),
             Event::Fetched { fetch, answer } => self.fetched(*fetch, answer),
             Event::UpdateChecked(result) => self.update_checked(result),
@@ -334,6 +358,12 @@ impl<H: Host> Controller<H> {
                         None => "마지막 확인: 아직 확인하지 않음".to_owned(),
                     },
                     can_open: repository.latest_release_url.is_some(),
+                    installed: repository
+                        .installed
+                        .as_ref()
+                        .map_or_else(String::new, |program| {
+                            format!("{} {}", installed::title(&program.name), program.version)
+                        }),
                 })
                 .collect(),
             summary: match updates {
@@ -389,6 +419,7 @@ impl<H: Host> Controller<H> {
         if self.job.is_some() || self.repositories.is_empty() {
             return;
         }
+        self.refresh_installed();
         self.banner.clear();
         let left = self.repositories.iter().map(|item| item.id).collect();
         self.job = Some(Job::All { left });
@@ -430,7 +461,11 @@ impl<H: Host> Controller<H> {
     }
 
     fn check_one(&mut self, id: Uuid) {
-        if self.job.is_none() && self.start_check(id) {
+        if self.job.is_some() {
+            return;
+        }
+        self.refresh_installed();
+        if self.start_check(id) {
             self.job = Some(Job::One);
         }
     }
@@ -484,8 +519,12 @@ impl<H: Host> Controller<H> {
             Answer::NotFound => self.input_error = "저장소를 찾을 수 없습니다".to_owned(),
             Answer::Failed(message) => self.input_error = message.to_owned(),
             answer => {
+                self.programs = self.host.programs();
+                let program = installed::find(&repository, &self.programs).cloned();
+                releases::set_installed(&mut repository, program);
                 releases::apply(&mut repository, answer, self.host.now());
-                if filter_changed {
+                // The first answer was chosen before the installed program was known.
+                if filter_changed || repository.installed.is_some() {
                     repository.e_tag = None;
                 }
                 self.repositories.insert(0, repository);
@@ -557,6 +596,8 @@ impl<H: Host> Controller<H> {
             return;
         }
         self.host.watch_desktop(false);
+        // A program may have updated itself while the desktop was away.
+        self.refresh_installed();
         for notice in std::mem::take(&mut self.deferred) {
             // Deleted or opened while the notification waited.
             let wanted = self.position(notice.repository).is_some_and(|index| {
@@ -603,12 +644,79 @@ impl<H: Host> Controller<H> {
         self.save_repositories();
     }
 
+    // Installed programs
+
+    fn refresh_installed(&mut self) {
+        self.programs = self.host.programs();
+        for repository in &mut self.repositories {
+            let program = installed::find(repository, &self.programs).cloned();
+            releases::set_installed(repository, program);
+        }
+    }
+
+    fn ask_program(&mut self, id: Uuid) {
+        let Some(index) = self.position(id) else {
+            return;
+        };
+        self.refresh_installed();
+        let repository = &self.repositories[index];
+        let mut titles: Vec<String> = self
+            .programs
+            .iter()
+            .map(|program| installed::title(&program.name))
+            .collect();
+        titles.sort_by_key(|title| title.to_lowercase());
+        titles.dedup_by(|a, b| same(a, b));
+        let current = match &repository.installed {
+            Some(program) => format!("{} {}", installed::title(&program.name), program.version),
+            None => "없음".to_owned(),
+        };
+        let choices = [FIND_PROGRAM.to_owned(), NO_PROGRAM.to_owned()]
+            .into_iter()
+            .chain(titles.iter().cloned())
+            .collect();
+        self.dialogs.push_back(Dialog {
+            yes: "닫기",
+            choices,
+            about: About::Program(id, titles),
+            ..Dialog::message(
+                format!("{} 설치된 앱", repository.repository),
+                format!("이 저장소와 비교할 앱을 고르세요.\n현재: {current}"),
+            )
+        });
+    }
+
+    fn choose(&mut self, choice: usize) {
+        let Some(About::Program(id, titles)) = self.dialogs.front().map(|dialog| &dialog.about)
+        else {
+            return;
+        };
+        let id = *id;
+        let installed_app = match choice {
+            0 => None,
+            1 => Some(String::new()),
+            _ => match titles.get(choice - 2) {
+                Some(title) => Some(title.clone()),
+                None => return,
+            },
+        };
+        self.dialogs.pop_front();
+        if let Some(index) = self.position(id) {
+            self.repositories[index].installed_app = installed_app;
+            // Which release counts as newest depends on the link.
+            self.repositories[index].e_tag = None;
+            self.refresh_installed();
+            self.save_repositories();
+        }
+    }
+
     // Release notes
 
     fn open_notes(&mut self, id: Uuid) {
         let Some(index) = self.position(id) else {
             return;
         };
+        self.refresh_installed();
         let repository = self.repositories[index].clone();
         self.dialogs.push_back(Dialog {
             yes: "Release 보기",
@@ -712,7 +820,7 @@ impl<H: Host> Controller<H> {
                 update.version
             )),
             About::Notes(id) if yes => self.open_release(id),
-            About::Nothing | About::Delete(_) | About::Notes(_) => {}
+            About::Nothing | About::Delete(_) | About::Notes(_) | About::Program(..) => {}
         }
     }
 

@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use url::Url;
 
 use crate::http::{self, HttpError, Request, Response, Transport};
+use crate::installed;
 use crate::model::Repository;
 use crate::notes::Note;
 use crate::same;
@@ -122,9 +123,23 @@ pub fn latest_release(
         Ok(releases) => releases,
         Err(message) => return Answer::Failed(message),
     };
-    let latest = releases
+    let mut wanted = releases
         .into_iter()
-        .find(|release| include_prereleases || !release.prerelease);
+        .filter(|release| include_prereleases || !release.prerelease)
+        .peekable();
+    let number = |release: &ReleaseDto| release.tag_name.as_deref().and_then(installed::number);
+    // An older branch's fix published last must not look older than what is installed.
+    let by_number = repository.installed.is_some() && wanted.peek().and_then(number).is_some();
+    let latest = if by_number {
+        // Reversed, so the newest of equal numbers wins.
+        wanted
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .max_by_key(number)
+    } else {
+        wanted.next()
+    };
     match latest {
         Some(latest) => Answer::Release {
             release: Release {
@@ -153,25 +168,50 @@ pub fn release_notes(
     if let Some(message) = refusal(&response) {
         return Err(message);
     }
-    let known = repository
-        .last_known_version
-        .as_deref()
-        .filter(|_| repository.has_update());
+    let installed = repository
+        .installed
+        .as_ref()
+        .filter(|_| repository.behind_installed().is_some())
+        .and_then(|program| installed::number(&program.version));
+    let known = repository.last_known_version.as_deref();
     let mut releases = read_releases(response)?;
     let wanted = |release: &ReleaseDto| include_prereleases || !release.prerelease;
-    let count = known.map_or(1, |known| {
-        releases
-            .iter()
-            // Before filtering, so a seen prerelease still ends the list.
-            .take_while(|release| !same(release.tag_name.as_deref().unwrap_or(NO_TAG), known))
-            .filter(|release| wanted(release))
-            .count()
-    });
-    releases.retain(wanted);
+    let mut passed = false;
+    let unseen: Vec<bool> = releases
+        .iter()
+        // Before filtering, so a seen prerelease still ends the list.
+        .map(|release| {
+            let tag = release.tag_name.as_deref().unwrap_or(NO_TAG);
+            match (installed, installed::number(tag)) {
+                // Older branches publish in between, so a lower number does not end the list.
+                (Some(installed), Some(number)) => {
+                    passed |= number <= installed;
+                    number > installed
+                }
+                (Some(_), None) => !passed,
+                (None, _) => {
+                    passed |= known.is_some_and(|known| same(tag, known));
+                    !passed
+                }
+            }
+        })
+        .collect();
+    let newest = releases.iter().position(wanted);
+    let mut keep: Vec<bool> = releases
+        .iter()
+        .zip(unseen)
+        .map(|(release, unseen)| repository.has_update() && unseen && wanted(release))
+        .collect();
+    // The card still shows the newest one when the seen version is a hidden prerelease above it.
+    if let Some(newest) = newest
+        && !keep.contains(&true)
+    {
+        keep[newest] = true;
+    }
+    let mut keep = keep.into_iter();
+    releases.retain(|_| keep.next() == Some(true));
     Ok(releases
         .into_iter()
-        // The card still shows the newest one when the seen version is a hidden prerelease above it.
-        .take(count.max(1))
         .map(|release| Note {
             tag: release.tag_name.unwrap_or_else(|| NO_TAG.to_owned()),
             body: release.body.unwrap_or_default(),
@@ -311,6 +351,15 @@ mod tests {
         // Seen version above the newest one the filter still allows.
         repository.last_known_version = Some("v4-beta".to_owned());
         assert_eq!(tags(&repository), ["v3"]);
+        // The installed version wins over what was seen, and need not be spelled like the tag.
+        repository.installed = Some(installed::Program {
+            version: "1.0.0.0".to_owned(),
+            ..installed::Program::default()
+        });
+        assert_eq!(tags(&repository), ["v3", "v2"]);
+        // A fix for an older branch published in between does not end the list.
+        repository.installed.as_mut().unwrap().version = "1.5".to_owned();
+        assert_eq!(tags(&repository), ["v3", "v2"]);
         let seen = transport.seen.lock().unwrap();
         assert!(
             !seen[0]

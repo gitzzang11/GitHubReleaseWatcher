@@ -20,6 +20,11 @@ fn row(name: &str, owner: &str, badge: &str, status: Status, text: &str) -> Repo
         status_text: text.into(),
         last_checked: "마지막 확인: 3분 전".into(),
         can_open: status != Status::NoReleases,
+        installed: if status == Status::Update {
+            "Flow Launcher 1.19.5".into()
+        } else {
+            "".into()
+        },
     }
 }
 
@@ -145,6 +150,24 @@ fn main() {
             app.set_dialog_notes(ModelRc::new(VecModel::from(notes.clone())));
             shot("notes");
             app.set_dialog_notes(ModelRc::default());
+            app.set_dialog_choices(texts(&[
+                "자동으로 찾기",
+                "연결 안 함",
+                "7-Zip",
+                "Flow Launcher",
+                "GitHub Release Watcher",
+                "RP4 Recorder",
+                "당근망가번역기",
+                "Visual Studio Code",
+                "Windows Terminal",
+                "XMind",
+            ]));
+            app.set_dialog_question(false);
+            app.set_dialog_yes("닫기".into());
+            shot("programs");
+            app.set_dialog_question(true);
+            app.set_dialog_yes("예".into());
+            app.set_dialog_choices(ModelRc::default());
             app.set_dialog_open(false);
         }
     }

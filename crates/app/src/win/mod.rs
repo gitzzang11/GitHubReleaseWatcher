@@ -4,6 +4,7 @@ pub mod browser;
 pub mod credential;
 pub mod http;
 pub mod instance;
+pub mod programs;
 pub mod registry;
 pub mod shell;
 pub mod startup;

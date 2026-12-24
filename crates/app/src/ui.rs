@@ -12,6 +12,7 @@ use chrono::{DateTime, FixedOffset, Local};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use uuid::Uuid;
 use watcher_core::browsers::Browser;
+use watcher_core::installed::Program;
 use watcher_core::model::{CHECK_INTERVALS, Repository, RepositoryStatus, Settings, ThemeMode};
 use watcher_core::notes::Line;
 use watcher_core::self_update::{self, Update};
@@ -23,7 +24,7 @@ use crate::logger::Logger;
 use crate::win::http::WinHttp;
 use crate::win::shell::{self, Shell, ShellEvent};
 use crate::win::toast::{Toast, Toasts};
-use crate::win::{browser, credential, startup, window};
+use crate::win::{browser, credential, programs, startup, window};
 use crate::{App, MainWindow, NoteLine, NoteStyle, RepositoryRow, Status, Theme};
 
 const WINDOW_SIZE: (f32, f32) = (820.0, 720.0);
@@ -180,6 +181,16 @@ impl Desktop {
             app.set_dialog_no(dialog.no.into());
             let notes: Vec<NoteLine> = dialog.notes.iter().map(slint_line).collect();
             app.set_dialog_notes(ModelRc::new(VecModel::from(notes)));
+            // Replacing an unchanged list would take the keyboard focus from its row.
+            let shown = app.get_dialog_choices();
+            if !shown
+                .iter()
+                .eq(dialog.choices.iter().map(SharedString::from))
+            {
+                let choices: Vec<SharedString> =
+                    dialog.choices.iter().map(SharedString::from).collect();
+                app.set_dialog_choices(ModelRc::new(VecModel::from(choices)));
+            }
         }
         app.set_dialog_open(view.dialog.is_some());
     }
@@ -223,6 +234,7 @@ fn slint_row(row: &Row) -> RepositoryRow {
         status_text: row.status_text.as_str().into(),
         last_checked: row.last_checked.as_str().into(),
         can_open: row.can_open,
+        installed: row.installed.as_str().into(),
     }
 }
 
@@ -240,6 +252,8 @@ fn connect(window: &MainWindow) {
     app.on_check_one(with_id(Event::CheckOne));
     app.on_open_release(with_id(Event::OpenRelease));
     app.on_open_notes(with_id(Event::OpenNotes));
+    app.on_link_program(with_id(Event::AskProgram));
+    app.on_choose(|index| send(Event::Choose(index as usize)));
     app.on_delete(with_id(Event::AskDelete));
     app.on_open_settings(|| send(Event::OpenSettings));
     app.on_cancel_settings(|| send(Event::CancelSettings));
@@ -379,6 +393,10 @@ impl Host for Desktop {
                 result,
             });
         });
+    }
+
+    fn programs(&self) -> Vec<Program> {
+        programs::installed()
     }
 
     fn check_update(&self, token: &str) {

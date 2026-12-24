@@ -16,6 +16,7 @@ export struct RepositoryRow {
     status-text: string,
     last-checked: string,
     can-open: bool,
+    installed: string,
 }
 
 export global App {
@@ -47,6 +48,7 @@ export global App {
     in property <string> dialog-yes;
     in property <string> dialog-no;
     in property <[NoteLine]> dialog-notes;
+    in property <[string]> dialog-choices;
 
     // Only the topmost layer takes keyboard focus: 0 page, 1 settings, 2 dialog.
     out property <int> layer: dialog-open ? 2 : settings-open ? 1 : 0;
@@ -57,6 +59,8 @@ export global App {
     callback check-one(string);
     callback open-release(string);
     callback open-notes(string);
+    callback link-program(string);
+    callback choose(int);
     callback delete(string);
     callback open-settings();
     callback cancel-settings();

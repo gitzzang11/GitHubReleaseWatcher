@@ -3,6 +3,7 @@
 use chrono::{DateTime, FixedOffset};
 
 use crate::github::{Answer, Release};
+use crate::installed::Program;
 use crate::model::{Repository, RepositoryStatus};
 use crate::same;
 
@@ -62,11 +63,22 @@ fn apply_release(repository: &mut Repository, release: Release) -> Option<Pendin
         // The first release seen is the starting point, not news.
         repository.last_known_version = Some(release.tag.clone());
         repository.last_notified_version = Some(release.tag);
-        repository.status = RepositoryStatus::Current;
+        repository.status = known_status(repository);
         return None;
     }
+    settle(repository);
     repository.status = known_status(repository);
     unannounced(repository, previous)
+}
+
+/// What is installed counts as seen, so unlinking later does not bring it back as news.
+fn settle(repository: &mut Repository) {
+    if repository.behind_installed() == Some(false)
+        && let Some(latest) = repository.latest_version.clone()
+    {
+        repository.last_known_version = Some(latest.clone());
+        repository.last_notified_version = Some(latest);
+    }
 }
 
 fn known_status(repository: &Repository) -> RepositoryStatus {
@@ -84,7 +96,12 @@ fn unannounced(repository: &Repository, previous: Option<String>) -> Option<Pend
         .last_notified_version
         .as_deref()
         .is_some_and(|version| same(version, &latest));
-    (!told).then_some(Pending {
+    // The card compares with what is installed, so the notification does too.
+    let previous = match &repository.installed {
+        Some(program) if repository.behind_installed().is_some() => Some(program.version.clone()),
+        _ => previous,
+    };
+    (!told && repository.behind_installed() != Some(false)).then_some(Pending {
         previous,
         latest,
         url,
@@ -101,12 +118,29 @@ pub fn mark_notified(repository: &mut Repository, version: &str) {
     }
 }
 
-/// The user has seen the newest release.
+/// The user has seen the newest release. An installed program stays behind until it is updated.
 pub fn acknowledge(repository: &mut Repository) {
     if let Some(latest) = repository.latest_version.clone() {
         repository.last_known_version = Some(latest.clone());
         repository.last_notified_version = Some(latest);
-        repository.status = RepositoryStatus::Current;
+        repository.status = known_status(repository);
+    }
+}
+
+pub fn set_installed(repository: &mut Repository, program: Option<Program>) {
+    // The newest release is chosen differently once a program is known, so "not modified" would
+    // keep a choice made without it. This also covers the first look of every run.
+    if repository.installed.is_none() && program.is_some() {
+        repository.e_tag = None;
+    }
+    repository.installed = program;
+    settle(repository);
+    // Failures and running checks say more than the versions do.
+    if matches!(
+        repository.status,
+        RepositoryStatus::Current | RepositoryStatus::UpdateAvailable
+    ) {
+        repository.status = known_status(repository);
     }
 }
 
@@ -172,6 +206,51 @@ mod tests {
         assert_eq!(repository.last_known_version.as_deref(), Some("v1.1.0"));
         assert_eq!(repository.status, RepositoryStatus::Current);
         assert_eq!(check(&mut repository, release("v1.1.0")), None);
+    }
+
+    #[test]
+    fn the_installed_version_decides_until_the_program_is_updated() {
+        let program = |version: &str| {
+            Some(Program {
+                version: version.to_owned(),
+                ..Program::default()
+            })
+        };
+        let mut repository = repository();
+        repository.installed = program("0.9.0.0");
+        assert_eq!(check(&mut repository, release("v1.0.0")), None);
+        assert_eq!(repository.status, RepositoryStatus::UpdateAvailable);
+        assert_eq!(repository.version_badge(), "0.9.0.0 → v1.0.0");
+        acknowledge(&mut repository);
+        assert_eq!(repository.status, RepositoryStatus::UpdateAvailable);
+
+        repository.installed = None;
+        repository.e_tag = Some("\"a\"".to_owned());
+        set_installed(&mut repository, program("1.0.0"));
+        assert_eq!(
+            repository.e_tag, None,
+            "the cached choice ignored the program"
+        );
+        assert_eq!(repository.status, RepositoryStatus::Current);
+        assert_eq!(repository.version_badge(), "v1.0.0");
+
+        set_installed(&mut repository, program("0.9.0"));
+        let pending = check(&mut repository, release("v1.0.1")).unwrap();
+        assert_eq!(pending.previous.as_deref(), Some("0.9.0"));
+        // Updated, then unlinked: the installed release is not news again.
+        set_installed(&mut repository, program("1.0.1"));
+        set_installed(&mut repository, None);
+        assert!(!repository.has_update());
+        assert_eq!(check(&mut repository, Answer::NotModified), None);
+
+        // Installed before the check found it: nothing to announce.
+        set_installed(&mut repository, program("1.1.0"));
+        assert_eq!(check(&mut repository, release("v1.1.0")), None);
+
+        // A tag that cannot be compared falls back to what the user has seen.
+        assert!(check(&mut repository, release("v2.0.0-beta")).is_some());
+        assert_eq!(repository.status, RepositoryStatus::UpdateAvailable);
+        assert_eq!(repository.version_badge(), "v1.1.0 → v2.0.0-beta");
     }
 
     #[test]

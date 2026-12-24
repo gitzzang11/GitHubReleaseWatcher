@@ -5,6 +5,7 @@ use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::installed::{self, Program};
 use crate::same;
 
 pub const CHECK_INTERVALS: [u32; 5] = [15, 30, 60, 180, 360];
@@ -114,6 +115,12 @@ pub struct Repository {
     #[serde(default)]
     pub status: RepositoryStatus,
     pub status_message: Option<String>,
+    /// The installed program the user chose: `None` finds it, an empty name means none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_app: Option<String>,
+    /// Read from Windows on every run.
+    #[serde(skip)]
+    pub installed: Option<Program>,
 }
 
 impl Repository {
@@ -131,6 +138,8 @@ impl Repository {
             e_tag: None,
             status: RepositoryStatus::Checking,
             status_message: None,
+            installed_app: None,
+            installed: None,
         }
     }
 
@@ -138,19 +147,33 @@ impl Repository {
         format!("{}/{}", self.owner, self.repository)
     }
 
+    /// Whether the newest release is newer than the installed program. `None` without one, or when
+    /// the two versions cannot be compared.
+    pub fn behind_installed(&self) -> Option<bool> {
+        let latest = installed::number(self.latest_version.as_deref()?)?;
+        Some(latest > installed::number(&self.installed.as_ref()?.version)?)
+    }
+
+    /// The installed version decides when there is one; otherwise what the user has seen.
     pub fn has_update(&self) -> bool {
-        match (&self.latest_version, &self.last_known_version) {
-            (Some(latest), Some(known)) => !same(latest, known),
-            _ => false,
-        }
+        self.behind_installed().unwrap_or_else(|| {
+            match (&self.latest_version, &self.last_known_version) {
+                (Some(latest), Some(known)) => !same(latest, known),
+                _ => false,
+            }
+        })
     }
 
     /// The version shown next to the name, or both versions while an update is waiting.
     pub fn version_badge(&self) -> String {
-        match (&self.last_known_version, &self.latest_version) {
-            (Some(known), Some(latest)) if self.has_update() => format!("{known} → {latest}"),
+        let current = match &self.installed {
+            Some(program) if self.behind_installed().is_some() => Some(&program.version),
+            _ => self.last_known_version.as_ref(),
+        };
+        match (current, &self.latest_version) {
+            (Some(current), Some(latest)) if self.has_update() => format!("{current} → {latest}"),
             (_, Some(latest)) => latest.clone(),
-            (known, None) => known.clone().unwrap_or_default(),
+            (current, None) => current.cloned().unwrap_or_default(),
         }
     }
 

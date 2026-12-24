@@ -5,6 +5,7 @@ pub mod address;
 pub mod browsers;
 pub mod github;
 pub mod http;
+pub mod installed;
 pub mod model;
 pub mod notes;
 pub mod releases;

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, FixedOffset, Local};
 use watcher_core::github::{Answer, Release};
+use watcher_core::installed::Program;
 use watcher_core::model::{Repository, RepositoryStatus, Settings, ThemeMode};
 use watcher_core::notes::{Line, Note};
 use watcher_core::self_update::Update;
@@ -20,6 +21,7 @@ struct Fake {
     delivery: Cell<Delivery>,
     unlocked: Cell<bool>,
     can_save: Cell<bool>,
+    programs: RefCell<Vec<Program>>,
 }
 
 impl Fake {
@@ -49,6 +51,9 @@ impl Host for Fake {
     }
     fn fetch_notes(&self, fetch: Fetch) {
         self.call(format!("notes {}", fetch.repository.repository));
+    }
+    fn programs(&self) -> Vec<Program> {
+        self.programs.borrow().clone()
     }
     fn check_update(&self, _: &str) {
         self.call("check update");
@@ -156,6 +161,7 @@ fn controller_with(
         delivery: Cell::new(Delivery::Delivered),
         unlocked: Cell::new(true),
         can_save: Cell::new(true),
+        programs: RefCell::default(),
     };
     Controller::new(host, settings, repositories, "secret".to_owned(), |id| {
         id.to_owned()
@@ -480,6 +486,42 @@ fn release_notes_load_into_the_open_dialog_and_can_open_the_release() {
         result: found(),
     });
     assert!(controller.view().dialog.is_none());
+}
+
+#[test]
+fn a_linked_program_decides_whether_there_is_an_update() {
+    let program = |version: &str| Program {
+        name: format!("Some App {version}"),
+        version: version.to_owned(),
+        urls: Vec::new(),
+    };
+    let mut controller = controller(&["a"]);
+    controller.host.programs.replace(vec![program("0.9")]);
+    controller.start();
+    answer(&mut controller, Answer::NotModified);
+    let id = controller.view().rows[0].id;
+    assert_eq!(controller.view().rows[0].installed, "", "another name");
+
+    controller.handle(Event::AskProgram(id));
+    let dialog = controller.view().dialog.unwrap();
+    assert_eq!(dialog.choices[2..], ["Some App"]);
+    controller.handle(Event::Choose(2));
+    let view = controller.view();
+    assert!(view.dialog.is_none());
+    assert_eq!(view.rows[0].installed, "Some App 0.9");
+    assert_eq!(view.rows[0].badge, "0.9 → v1");
+    assert_eq!(view.summary, "업데이트 1개");
+    let saved = controller.host.saved.borrow()[0].installed_app.clone();
+    assert_eq!(saved.as_deref(), Some("Some App"));
+
+    // Updated while the window was closed.
+    controller.host.programs.replace(vec![program("1.0")]);
+    controller.handle(Event::ShowWindow);
+    assert_eq!(controller.view().summary, "모든 저장소가 최신입니다");
+
+    controller.handle(Event::AskProgram(id));
+    controller.handle(Event::Choose(1));
+    assert_eq!(controller.view().rows[0].installed, "");
 }
 
 #[test]
