@@ -1,0 +1,58 @@
+export enum Status { current, update, checking, failed, no-releases }
+
+export struct RepositoryRow {
+    id: string,
+    name: string,
+    full-name: string,
+    badge: string,
+    status: Status,
+    status-text: string,
+    last-checked: string,
+    can-open: bool,
+}
+
+export global App {
+    in property <string> version;
+    in property <[RepositoryRow]> repositories;
+    in property <string> summary;
+    in property <string> last-check;
+    in property <bool> checking;
+    in property <string> input-error;
+    in property <string> banner;
+    in-out property <string> address;
+
+    in property <bool> settings-open;
+    in property <[string]> themes;
+    in property <[string]> intervals;
+    in property <[string]> browsers;
+    in-out property <int> theme-index;
+    in-out property <int> interval-index;
+    in-out property <int> browser-index;
+    in-out property <bool> run-at-startup;
+    in-out property <bool> minimize-to-tray;
+    in-out property <bool> include-prereleases;
+    in-out property <string> token;
+
+    in property <bool> dialog-open;
+    in property <string> dialog-title;
+    in property <string> dialog-message;
+    in property <bool> dialog-question;
+
+    // Only the topmost layer takes keyboard focus: 0 page, 1 settings, 2 dialog.
+    out property <int> layer: dialog-open ? 2 : settings-open ? 1 : 0;
+
+    callback add(string);
+    callback address-edited();
+    callback check-all();
+    callback check-one(string);
+    callback open-release(string);
+    callback delete(string);
+    callback open-settings();
+    callback cancel-settings();
+    callback save-settings();
+    callback theme-selected(int);
+    callback test-notification();
+    callback answer(bool);
+    callback close-window();
+    callback system-menu();
+}

@@ -1,0 +1,168 @@
+import { Theme } from "theme.slint";
+import { App } from "state.slint";
+import { Button, CheckBox, Choices, Field, IconButton, IconKind, Scroll, Select } from "widgets.slint";
+
+component Heading inherits Text {
+    font-size: 12px;
+    font-weight: 600;
+    color: Theme.accent-text;
+}
+
+component Label inherits Text {
+    font-size: 12px;
+    color: Theme.secondary;
+}
+
+component Hint inherits Text {
+    font-size: 11.5px;
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+component Gap inherits Rectangle {
+    in property <length> size;
+    height: root.size;
+}
+
+export component SettingsDrawer inherits Rectangle {
+    background: Theme.overlay;
+    init => { close.focus(); }
+    TouchArea {
+        clicked => { App.cancel-settings(); }
+    }
+    Rectangle {
+        x: parent.width - self.width;
+        width: 380px;
+        background: Theme.surface;
+        TouchArea { }
+        Rectangle {
+            x: 0;
+            width: 1px;
+            background: Theme.border;
+        }
+        VerticalLayout {
+            padding-top: 18px;
+            padding-bottom: 18px;
+            HorizontalLayout {
+                padding-left: 22px;
+                padding-right: 22px;
+                padding-bottom: 16px;
+                Text {
+                    text: "설정";
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                close := IconButton {
+                    kind: IconKind.close;
+                    icon-size: 12px;
+                    tip: "닫기";
+                    label: "설정 닫기";
+                    layer: 1;
+                    clicked => { App.cancel-settings(); }
+                }
+            }
+            Scroll {
+                vertical-stretch: 1;
+                content-height: content.preferred-height;
+                content := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: 380px;
+                    height: self.preferred-height;
+                    padding-left: 22px;
+                    padding-right: 22px;
+
+                    Heading { text: "테마"; }
+                    Gap { size: 8px; }
+                    Choices {
+                        options: App.themes;
+                        current: App.theme-index;
+                        layer: 1;
+                        selected(index) => {
+                            App.theme-index = index;
+                            App.theme-selected(index);
+                        }
+                    }
+                    Gap { size: 24px; }
+
+                    Heading { text: "일반"; }
+                    Gap { size: 8px; }
+                    CheckBox { text: "Windows 시작 시 자동 실행"; checked <=> App.run-at-startup; layer: 1; }
+                    Gap { size: 4px; }
+                    CheckBox { text: "창을 닫을 때 트레이로 최소화"; checked <=> App.minimize-to-tray; layer: 1; }
+                    Gap { size: 16px; }
+                    Label { text: "업데이트 확인 간격"; }
+                    Gap { size: 6px; }
+                    Choices {
+                        options: App.intervals;
+                        current: App.interval-index;
+                        layer: 1;
+                        selected(index) => { App.interval-index = index; }
+                    }
+                    Gap { size: 24px; }
+
+                    Heading { text: "Release 페이지"; }
+                    Gap { size: 8px; }
+                    Label { text: "열 브라우저"; }
+                    Gap { size: 6px; }
+                    Select {
+                        options: App.browsers;
+                        current <=> App.browser-index;
+                        label: "열 브라우저";
+                        layer: 1;
+                        window-height: root.height;
+                    }
+                    Gap { size: 6px; }
+                    Hint { text: "Release 보기와 알림 클릭에 동일하게 적용됩니다. 선택한 브라우저를 찾지 못하면 Windows 기본 브라우저로 엽니다."; }
+                    Gap { size: 18px; }
+
+                    Heading { text: "알림"; }
+                    Gap { size: 8px; }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "테스트 알림 보내기";
+                            font-size: 12px;
+                            pad: 12px;
+                            layer: 1;
+                            clicked => { App.test-notification(); }
+                        }
+                    }
+                    Gap { size: 6px; }
+                    Hint { text: "알림이 보이지 않으면 Windows 설정의 시스템 > 알림에서 허용 상태를 확인해 주세요."; }
+                    Gap { size: 22px; }
+                    Rectangle { height: 1px; background: Theme.divider; }
+                    Gap { size: 18px; }
+
+                    Heading { text: "GitHub"; }
+                    Gap { size: 8px; }
+                    CheckBox { text: "Pre-release 포함"; checked <=> App.include-prereleases; layer: 1; }
+                    Gap { size: 10px; }
+                    Label { text: "Personal Access Token (선택)"; }
+                    Gap { size: 6px; }
+                    Field {
+                        text <=> App.token;
+                        label: "Personal Access Token";
+                        tip: "Windows 자격 증명 관리자에 안전하게 저장됩니다";
+                        password: true;
+                        layer: 1;
+                    }
+                    Gap { size: 6px; }
+                    Hint { text: "공개 저장소는 Token 없이 사용할 수 있습니다. Token은 Windows 자격 증명 관리자에 안전하게 암호화되어 저장됩니다."; }
+                }
+            }
+            HorizontalLayout {
+                padding-top: 16px;
+                padding-left: 22px;
+                padding-right: 22px;
+                alignment: end;
+                spacing: 8px;
+                Button { text: "취소"; min-width: 68px; layer: 1; clicked => { App.cancel-settings(); } }
+                Button { text: "저장"; min-width: 76px; accent: true; layer: 1; clicked => { App.save-settings(); } }
+            }
+        }
+    }
+}

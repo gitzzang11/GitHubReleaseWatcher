@@ -1,0 +1,515 @@
+import { Theme } from "theme.slint";
+import { App, RepositoryRow, Status } from "state.slint";
+import { Button, CaptionButton, Field, Icon, IconButton, IconKind, Scroll } from "widgets.slint";
+import { SettingsDrawer } from "settings.slint";
+
+export { Theme, App, RepositoryRow, Status }
+
+component TitleBar inherits Rectangle {
+    in property <bool> maximized;
+    callback minimize();
+    callback toggle-maximize();
+    height: 38px;
+    background: Theme.surface;
+
+    WindowMoveArea {
+        TouchArea {
+            double-clicked => { root.toggle-maximize(); }
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
+                    App.system-menu();
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 18px;
+                height: 18px;
+                source: @image-url("../assets/AppIcon.png");
+            }
+        }
+        Rectangle { width: 8px; }
+        Text {
+            text: "GitHub Release Watcher";
+            font-size: 12.5px;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+        Rectangle { width: 8px; }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 17px;
+                width: version.preferred-width + 12px;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.control;
+                version := Text {
+                    text: App.version;
+                    font-size: 10.5px;
+                    font-weight: 500;
+                    color: Theme.secondary;
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            padding-right: 6px;
+            IconButton {
+                kind: IconKind.settings;
+                tip: "설정";
+                label: "설정 열기";
+                clicked => { App.open-settings(); }
+            }
+        }
+        CaptionButton { kind: IconKind.minimize; tip: "최소화"; clicked => { root.minimize(); } }
+        CaptionButton {
+            kind: root.maximized ? IconKind.restore : IconKind.maximize;
+            tip: root.maximized ? "이전 크기로 복원" : "최대화";
+            clicked => { root.toggle-maximize(); }
+        }
+        CaptionButton { kind: IconKind.close; tip: "닫기"; close: true; clicked => { App.close-window(); } }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.divider;
+    }
+}
+
+component Card inherits Rectangle {
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.surface;
+}
+
+component AddCard inherits Card {
+    public function focus-address() { address.focus(); }
+    function add() {
+        if (!App.checking && App.address != "") {
+            App.add(App.address);
+        }
+    }
+    VerticalLayout {
+        padding: 16px;
+        padding-left: 18px;
+        padding-right: 18px;
+        Text {
+            text: "GitHub 저장소 추가";
+            font-size: 13.5px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        Rectangle { height: 10px; }
+        HorizontalLayout {
+            spacing: 8px;
+            address := Field {
+                text <=> App.address;
+                label: "GitHub 저장소 URL";
+                tip: "GitHub 저장소 또는 Release 링크 (예: https://github.com/Flow-Launcher/Flow.Launcher/releases)";
+                horizontal-stretch: 1;
+                edited => { App.address-edited(); }
+                accepted => { root.add(); }
+            }
+            Button {
+                text: "추가";
+                accent: true;
+                min-width: 72px;
+                enabled: !App.checking && App.address != "";
+                clicked => { root.add(); }
+            }
+        }
+        if App.input-error != "": VerticalLayout {
+            padding-top: 6px;
+            padding-left: 2px;
+            Text {
+                text: App.input-error;
+                font-size: 12px;
+                color: Theme.danger;
+                wrap: word-wrap;
+            }
+        }
+        if App.banner != "": VerticalLayout {
+            padding-top: 10px;
+            Rectangle {
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Theme.accent;
+                background: Theme.accent-soft;
+                VerticalLayout {
+                    padding: 8px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text {
+                        text: App.banner;
+                        font-size: 12.5px;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component StatusBadge inherits Rectangle {
+    in property <Status> status;
+    in property <string> text;
+    property <color> fill: root.status == Status.current ? (Theme.dark ? #122A1E : #DAFBE1)
+        : root.status == Status.update ? (Theme.dark ? #102540 : #DDF4FF)
+        : root.status == Status.checking ? (Theme.dark ? #2B2006 : #FFF8C5)
+        : root.status == Status.failed ? (Theme.dark ? #2C1517 : #FFEBE9)
+        : (Theme.dark ? #21262D : #EFF1F3);
+    property <color> ink: root.status == Status.current ? (Theme.dark ? #3FB950 : #1A7F37)
+        : root.status == Status.update ? (Theme.dark ? #58A6FF : #0969DA)
+        : root.status == Status.checking ? (Theme.dark ? #D29922 : #9A6700)
+        : root.status == Status.failed ? (Theme.dark ? #F85149 : #CF222E)
+        : (Theme.dark ? #8B949E : #57606A);
+    property <color> edge: root.status == Status.current ? (Theme.dark ? #238636 : #4AC26B)
+        : root.status == Status.update ? (Theme.dark ? #1F6FEB : #54AEFF)
+        : root.status == Status.checking ? (Theme.dark ? #9E6A03 : #D4A72C)
+        : root.status == Status.failed ? (Theme.dark ? #DA3633 : #FF8182)
+        : (Theme.dark ? #30363D : #D0D7DE);
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: root.edge;
+    background: root.fill;
+    height: 23px;
+    max-width: content.preferred-width;
+    content := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 5px;
+        // Not every Windows font has a check mark and an arrow circle.
+        if root.status == Status.current || root.status == Status.checking: VerticalLayout {
+            alignment: center;
+            Icon {
+                kind: root.status == Status.current ? IconKind.check : IconKind.refresh;
+                size: 12px;
+                tint: root.ink;
+                thickness: 1.5px;
+            }
+        }
+        if root.status != Status.current && root.status != Status.checking: Text {
+            text: root.status == Status.update ? "↑" : root.status == Status.failed ? "!" : "—";
+            font-size: 11px;
+            font-weight: 700;
+            color: root.ink;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.text;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: root.ink;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component RepositoryCard inherits Card {
+    in property <RepositoryRow> repository;
+    VerticalLayout {
+        padding: 14px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        preferred-width: name.preferred-width;
+                        min-width: 40px;
+                        name := Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: root.repository.name;
+                            font-size: 14.5px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Tooltip { text: @markdown("\{root.repository.full-name}"); }
+                    }
+                    if root.repository.badge != "": Rectangle {
+                        height: 21px;
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.control;
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            Text {
+                                text: root.repository.badge;
+                                font-family: "Consolas";
+                                font-size: 11.5px;
+                                font-weight: 600;
+                                color: Theme.accent-text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: root.repository.full-name;
+                    font-size: 11.5px;
+                    color: Theme.secondary;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                StatusBadge { status: root.repository.status; text: root.repository.status-text; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            Text {
+                text: root.repository.last-checked;
+                font-size: 11.5px;
+                color: Theme.muted;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            IconButton {
+                kind: IconKind.refresh;
+                tip: "저장소 새로 고침";
+                enabled: !App.checking;
+                clicked => { App.check-one(root.repository.id); }
+            }
+            IconButton {
+                kind: IconKind.delete;
+                tip: "저장소 삭제";
+                clicked => { App.delete(root.repository.id); }
+            }
+            Rectangle { width: 0px; }
+            Button {
+                text: "Release 보기";
+                font-size: 12px;
+                pad: 10px;
+                height: 30px;
+                enabled: root.repository.can-open;
+                clicked => { App.open-release(root.repository.id); }
+            }
+        }
+    }
+}
+
+component EmptyCard inherits Card {
+    VerticalLayout {
+        padding: 28px;
+        spacing: 4px;
+        Rectangle {
+            height: 36px;
+            Icon {
+                y: 0;
+                kind: IconKind.library;
+                size: 26px;
+                tint: Theme.muted;
+            }
+        }
+        Text {
+            text: "감시 중인 저장소가 없습니다";
+            font-size: 14.5px;
+            font-weight: 600;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: "상단에 GitHub 저장소 URL을 입력하면 새로운 릴리즈가\n등록될 때 알림을 받을 수 있습니다.";
+            font-size: 12.5px;
+            color: Theme.secondary;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component Dialog inherits Rectangle {
+    background: Theme.overlay;
+    // One dialog can follow another without this element being created again.
+    property <string> shown: App.dialog-title + App.dialog-message;
+    function focus-safe-answer() {
+        if (App.dialog-question) { no.focus(); } else { yes.focus(); }
+    }
+    changed shown => { root.focus-safe-answer(); }
+    init => { root.focus-safe-answer(); }
+    TouchArea { }
+    Rectangle {
+        width: min(420px, parent.width - 48px);
+        height: content.preferred-height;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.surface;
+        accessible-role: groupbox;
+        accessible-label: App.dialog-title;
+        content := VerticalLayout {
+            padding: 20px;
+            Text {
+                text: App.dialog-title;
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Rectangle { height: 10px; }
+            Text {
+                text: App.dialog-message;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                yes := Button {
+                    text: App.dialog-question ? "예" : "확인";
+                    accent: true;
+                    layer: 2;
+                    min-width: 76px;
+                    clicked => { App.answer(true); }
+                }
+                no := Button {
+                    visible: App.dialog-question;
+                    width: App.dialog-question ? 76px : 0px;
+                    text: "아니요";
+                    layer: 2;
+                    clicked => { App.answer(false); }
+                }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "GitHub Release Watcher";
+    icon: @image-url("../assets/AppIcon.png");
+    no-frame: true;
+    resize-border-width: 6px;
+    preferred-width: 820px;
+    preferred-height: 720px;
+    min-width: 620px;
+    min-height: 540px;
+    background: Theme.canvas;
+    default-font-size: 13px;
+    forward-focus: escape;
+
+    public function focus-address() {
+        // A disabled field would pass the focus on to the accept button of an open dialog.
+        if (App.layer == 0) {
+            add.focus-address();
+        }
+    }
+
+    // Catches Escape from whatever has the focus.
+    escape := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape && App.layer == 2) {
+                App.answer(false);
+                return accept;
+            }
+            if (event.text == Key.Escape && App.layer == 1) {
+                App.cancel-settings();
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            TitleBar {
+                maximized: root.maximized;
+                minimize => { root.minimized = true; }
+                toggle-maximize => { root.maximized = !root.maximized; }
+            }
+            Scroll {
+                vertical-stretch: 1;
+                content-height: page.preferred-height;
+                page := VerticalLayout {
+                    x: max(0px, (root.width - 820px) / 2);
+                    y: 0;
+                    width: min(root.width, 820px);
+                    height: self.preferred-height;
+                    padding: 24px;
+                    padding-top: 20px;
+                    add := AddCard { }
+                    Rectangle { height: 22px; }
+                    HorizontalLayout {
+                        padding-left: 2px;
+                        padding-right: 2px;
+                        padding-bottom: 10px;
+                        Text {
+                            text: App.summary;
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: App.repositories.length + "개 저장소";
+                            font-size: 12px;
+                            color: Theme.secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if App.repositories.length == 0: EmptyCard { }
+                    VerticalLayout {
+                        spacing: 8px;
+                        for item in App.repositories: RepositoryCard { repository: item; }
+                    }
+                }
+            }
+            Rectangle {
+                height: 51px;
+                background: Theme.surface;
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: Theme.divider;
+                }
+                HorizontalLayout {
+                    padding: 10px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    Text {
+                        text: App.last-check;
+                        font-size: 12px;
+                        color: Theme.secondary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: App.checking ? "확인 중…" : "지금 확인";
+                        font-size: 12.5px;
+                        min-width: 88px;
+                        height: 30px;
+                        enabled: !App.checking && App.repositories.length > 0;
+                        clicked => { App.check-all(); }
+                    }
+                }
+            }
+        }
+        if App.settings-open: SettingsDrawer { }
+        if App.dialog-open: Dialog { }
+        if !root.maximized: Rectangle {
+            border-width: 1px;
+            border-color: Theme.border;
+        }
+    }
+}

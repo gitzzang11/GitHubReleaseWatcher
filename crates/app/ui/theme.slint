@@ -1,0 +1,36 @@
+// Colours of the 1.x light and dark themes.
+export global Theme {
+    in property <bool> dark: true;
+
+    out property <color> canvas: dark ? #0D1117 : #F6F8FA;
+    out property <color> surface: dark ? #161B22 : #FFFFFF;
+    out property <color> overlay: dark ? #00000066 : #00000040;
+    out property <color> border: dark ? #30363D : #D0D7DE;
+    out property <color> divider: dark ? #30363D : #E1E4E8;
+
+    out property <color> text: dark ? #F0F6FC : #1F2328;
+    out property <color> secondary: dark ? #8B949E : #656D76;
+    out property <color> muted: dark ? #6E7681 : #8C959F;
+    out property <color> danger: dark ? #F85149 : #CF222E;
+
+    out property <color> control: dark ? #21262D : #F6F8FA;
+    out property <color> control-hover: dark ? #30363D : #EBEFF3;
+    out property <color> control-pressed: dark ? #282E33 : #DFE4EA;
+    out property <color> input: dark ? #0D1117 : #FFFFFF;
+    out property <color> input-focus: dark ? #58A6FF : #0969DA;
+
+    out property <color> accent: dark ? #1F6FEB : #0969DA;
+    out property <color> accent-hover: dark ? #388BFD : #0858BA;
+    out property <color> accent-pressed: dark ? #1158C7 : #07489A;
+    out property <color> accent-soft: dark ? #102540 : #DDF4FF;
+    out property <color> accent-text: dark ? #58A6FF : #0969DA;
+
+    out property <color> caption-hover: dark ? #30363D : #EAEAEA;
+    out property <color> caption-pressed: dark ? #3E444E : #DADADA;
+    out property <color> close-hover: #E81123;
+    out property <color> close-pressed: #C42B1C;
+
+    out property <color> thumb: dark ? #484F58 : #C7CBD1;
+    out property <color> thumb-hover: dark ? #6E7681 : #A2A8B2;
+    out property <color> thumb-pressed: dark ? #8B949E : #818996;
+}
